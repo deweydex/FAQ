@@ -298,3 +298,101 @@ logic already covered by `session.js`'s unit tests and the ref-based
 stale-closure fix above. This is exactly the plan's own Phase 3 exit test
 ("a full 20-minute session ends with a draft saved even when you ignore
 the modal") and needs Josh's phone, same as Phases 1–2.
+
+**Confirmed passed by Josh on his phone**: a full session, including the
+timer running out and the modal being ignored, ended with a draft saved.
+Phase 3 exit test met.
+
+## Phase 4
+
+**Category/see-also get snapshotted into the public copy's frontmatter at
+publish time, not derived at public-build time.** The public repo's own
+GitHub Actions build has (and should have) no access to the private
+`writing-content` repo or its `faq-chart.csv` — granting it either would
+undercut the whole two-repo privacy split the plan is built around. But
+`posts.json` needs `category` and resolved `seeAlso` links (per "The
+public site" section), and those live in the deck, not on the piece.
+Resolution: `publish.js`'s `lookupPromptMeta` fetches the deck *from the
+browser*, where both are available, and writes `category`/`seeAlso`
+straight into the public `posts/<slug>.md`'s own frontmatter. This is a new
+frontmatter shape distinct from the private schema (`title, date, slug,
+tags, prompt, category, seeAlso` vs. the private piece's
+`title, status, prompt, tags, created, updated`) — the plan gives an exact
+schema for the private piece but not for the public copy, so this is a
+gap-filled shape, not a relitigated one. A deck-fetch failure at publish
+time doesn't block publishing the words themselves; category/seeAlso are
+enrichment, and are simply omitted if the lookup fails.
+
+**Slug permanence**, per the plan: `published_path` is set on the private
+piece at first publish and never recomputed on re-publish, even if the
+title changes later — `publishPiece` reuses `piece.data.published_path`
+when present, falling back to deriving one from the current filename only
+the first time. `unpublishPiece` leaves `published_path` in place after
+deleting the public copy, so a later re-publish lands at the same URL
+rather than minting a new one.
+
+**Known gap, not engineered around: publish/unpublish aren't atomic across
+the two repos.** Each is two API calls — write/delete the public copy,
+then flip the private piece's status — and if the first succeeds but the
+second throws (most likely a stale-sha `ConflictError` on the private
+write), the public repo and the private frontmatter briefly disagree about
+whether the piece is published. For a single user acting sequentially,
+this is a rare race, and it's self-healing (resolving the conflict and
+retrying Publish just re-writes the same already-published public copy).
+A real two-phase-commit protocol is more machinery than a personal writing
+app needs; noted here so it's a documented tradeoff, not a silent gap.
+
+**Public rendering pipeline** (`scripts/renderMarkdown.mjs`,
+`scripts/render-posts.mjs`, run as part of `npm run build` — no separate
+CI step needed): markdown-it (GFM tables and strikethrough are core,
+no plugin needed) + `markdown-it-texmath` for the plan's `$...$`/`$$...$$`
+KaTeX delimiters + `markdown-it-task-lists` for real checkbox rendering
+(plain markdown-it renders `- [ ] x` as literal bracket text, which would
+have broken round-trip fidelity with Milkdown's Crepe editor, where
+checklists are a first-class feature) + Shiki for code highlighting.
+KaTeX's CSS/fonts are copied into `dist/assets/katex/` at build time —
+self-hosted, not CDN-fetched, same principle as the editor (Phase 2).
+
+**Shiki's highlighter creation is async; `codeToHtml` is synchronous once
+languages are loaded.** That's what let it plug directly into markdown-it's
+synchronous `fence` renderer override with no two-pass/token-walking
+workaround — the highlighter is created once per build, with a fixed set of
+common languages loaded up front, and unrecognized languages fall back to
+plain (unhighlighted) text rather than failing the whole build.
+
+**Public site is plain HTML/CSS/one inline `<script>`, no framework, no
+build step of its own** — `site/index.html` fetches `/posts.json` and
+does realtime substring filtering (title/tags/category) and category
+grouping entirely client-side. This is deliberately the only JavaScript
+the public site ships; math and code highlighting are pre-rendered at
+build time specifically so it doesn't need more than this.
+
+**Editor's Status field became a Publish/Unpublish action, not a dropdown**
+— Phases 1–2 had a `<select>` that just flipped `status` locally with a
+note that the real pipeline was Phase 4's job. Now that publishing has a
+real side effect (a cross-repo write, category/see-also lookup, slug
+permanence), a raw form field that silently no-ops half its state would be
+actively misleading; a button matches the plan's own framing of Publish as
+one of the Editor's actions (alongside Save/Duplicate/Delete), not a field.
+
+**Verified**: `publish.js` unit tests (first publish, re-publish reusing
+`published_path`, unpublish, unpublish when the public copy is already
+gone) and `scripts/renderMarkdown.mjs` tests (tables, strikethrough, inline
+and display math, task-list checkboxes, known/unknown-language code
+highlighting, see-also link resolution, HTML-escaping of user content in
+page titles). A full build with sample posts was run locally end-to-end
+(not committed — sample content, not real) and checked headlessly at
+390px width: the public index's realtime filter, a rendered post page with
+math/code/checkboxes/see-also all correct, and the Editor's real
+Publish → Unpublish round trip against a mocked two-repo GitHub API.
+**Not verified here**: the actual "publish from the phone, live within two
+minutes" timing and the real public URL rendering correctly through an
+actual GitHub Pages deploy — that's the plan's Phase 4 exit test, and (as
+with every phase) needs Josh's phone and a real deploy, not a mocked one.
+
+**Before the exit test can run:** the token pasted into the app needs
+**Contents: Read and write on both repos** — Phases 1–3 only ever wrote to
+`writing-content`; this is the first phase where the app writes to `FAQ`
+(the public repo) too. If the current token was scoped to `writing-content`
+only, Publish will fail with a permissions error and a fresh token
+(scoped to both) is needed.

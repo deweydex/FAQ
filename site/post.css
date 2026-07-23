@@ -1,0 +1,87 @@
+/* Minimal, legible styling for the public site — full theming (serif
+   default, dark mode, size/width controls) is Phase 5. This just keeps
+   things readable in the meantime. */
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  max-width: 40rem;
+  margin: 3rem auto;
+  padding: 0 1.25rem 4rem;
+  color: #1a1a1a;
+  line-height: 1.6;
+}
+
+h1 {
+  font-size: 1.6rem;
+}
+
+a {
+  color: #2f5d50;
+}
+
+.muted {
+  color: #6b6b6b;
+  font-size: 0.9rem;
+}
+
+#filter {
+  width: 100%;
+  font: inherit;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid #d9d5cc;
+  border-radius: 6px;
+  margin: 1rem 0;
+  box-sizing: border-box;
+}
+
+section {
+  margin: 1.5rem 0;
+}
+
+ul {
+  padding-left: 1.2rem;
+}
+
+li {
+  margin: 0.35rem 0;
+}
+
+article .meta {
+  color: #6b6b6b;
+  font-size: 0.9rem;
+  margin-bottom: 0;
+}
+
+.tag {
+  display: inline-block;
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid #d9d5cc;
+  color: #6b6b6b;
+  margin-right: 0.25rem;
+}
+
+.see-also {
+  color: #6b6b6b;
+  font-size: 0.9rem;
+}
+
+/* markdown-it-texmath wraps math in custom <eq>/<eqn> tags rather than a
+   standard element — unknown elements default to inline display, which
+   breaks the block equation's own layout. */
+eqn {
+  display: block;
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+
+pre.shiki {
+  padding: 0.75rem;
+  border-radius: 6px;
+  overflow-x: auto;
+}
+
+.task-list-item {
+  list-style: none;
+  margin-left: -1.2rem;
+}

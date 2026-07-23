@@ -6,12 +6,18 @@ import { slugify, uniqueSlug } from './slug.js';
 const REPO = `${config.GITHUB_OWNER}/${config.CONTENT_REPO}`;
 const DIR = config.CONTENT_DIR;
 
-function nowIso() {
+export function nowIso() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 function pathFor(slug) {
   return `${DIR}/${slug}.md`;
+}
+
+/** The slug is just the piece's filename, minus content/ and .md — this is
+ * also the slug frozen at first publish (see publish.js's slug permanence). */
+export function slugFromPath(path) {
+  return path.slice(DIR.length + 1).replace(/\.md$/, '');
 }
 
 /**
@@ -117,8 +123,7 @@ export async function duplicatePiece(path, data, body) {
     .filter((e) => e.type === 'file' && e.name.endsWith('.md'))
     .map((e) => e.name.replace(/\.md$/, ''));
 
-  const currentSlug = path.slice(DIR.length + 1).replace(/\.md$/, '');
-  const slug = uniqueSlug(currentSlug, existingSlugs);
+  const slug = uniqueSlug(slugFromPath(path), existingSlugs);
   const newPath = pathFor(slug);
   const timestamp = nowIso();
   const nextData = { ...data, status: 'draft', created: timestamp, updated: timestamp };

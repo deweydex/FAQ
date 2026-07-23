@@ -2,16 +2,19 @@
 
 The code repo from the two-repo split in `writing-app-plan.md`: this repo is
 public, builds via GitHub Actions, and serves the Pages site — the root URL
-for the future public FAQ site (Phase 4), `/app` for the writing app itself.
+is now the real dated-FAQ public site, `/app` is the writing app itself.
 Pieces themselves live in the private `writing-content` repo, which this app
 talks to over the GitHub contents API.
 
-Phases 1–3 so far: token entry, list/create/edit/delete pieces, a live
-Milkdown editor (math + code blocks), duplicate draft, local autosave, and
-timed writing sessions drawn from a prompt deck. See `writing-app-plan.md`
-for the full build order and `DECISIONS.md` for choices made where the plan
-didn't specify one — including the Phase 3 switch from `.xlsx` to `.csv`
-for the prompt deck.
+Phases 1–4 so far: token entry, list/create/edit/delete pieces, a live
+Milkdown editor (math + code blocks), duplicate draft, local autosave, timed
+writing sessions drawn from a prompt deck, and publishing — Publish/Unpublish
+commit a rendered-ready copy to/from this repo's `posts/`, which the same
+build renders to static pages plus a `posts.json` index for the public
+site's realtime filter. See `writing-app-plan.md` for the full build order
+and `DECISIONS.md` for choices made where the plan didn't specify one —
+including the Phase 3 switch from `.xlsx` to `.csv` for the prompt deck, and
+Phase 4's public-frontmatter shape for published copies.
 
 ## One-time setup
 
@@ -25,8 +28,10 @@ for the prompt deck.
 4. In this repo's GitHub settings → Pages, set Source to
    **GitHub Actions**.
 5. Create a fine-grained personal access token scoped to just the two repos
-   above, with **Contents: Read and write** permission and nothing else.
-   Don't put it in any file — paste it into the running app's token screen.
+   above, with **Contents: Read and write** permission and nothing else —
+   both repos; Phase 4's Publish writes to this repo (`FAQ`) too, not just
+   `writing-content`. Don't put it in any file — paste it into the running
+   app's token screen.
 6. `npm install`
 7. For sessions (Phase 3): put `faq-chart.csv` in the content repo's root —
    export the "FAQ Chart" sheet from Excel/Sheets/Numbers as CSV under that
@@ -37,12 +42,13 @@ for the prompt deck.
 
 ```
 npm run dev       # local dev server
-npm test          # vitest — frontmatter, slug, pieces, autosave, promptDeck, session, GitHub API layer (mocked fetch)
-npm run build      # production build into dist/ (app + placeholder site)
+npm test          # vitest — frontmatter, slug, pieces, publish, autosave, promptDeck, session, render pipeline, GitHub API layer (mocked fetch)
+npm run build      # vite build + assemble-dist.mjs + render-posts.mjs (renders posts/ into the public site)
 ```
 
 Pushing to `main` runs the same build + test steps in CI and deploys `dist/`
-to Pages (`.github/workflows/deploy.yml`).
+to Pages (`.github/workflows/deploy.yml`) — no separate CI step needed for
+posts, since `npm run build` already renders them.
 
 ## Where things live
 
@@ -55,6 +61,7 @@ src/
     frontmatter.js       parse/serialize the piece frontmatter schema
     slug.js               filename slugs + collision handling
     pieces.js               piece-level ops (list/load/create/save/duplicate/delete)
+    publish.js                publish/unpublish — the public-repo half (see DECISIONS.md, Phase 4)
     autosave.js               local-only draft safety net, keyed by piece path
     promptDeck.js             faq-chart.csv fetch + parse (see DECISIONS.md, Phase 3)
     session.js                prompt selection, answered-count, commit-message format
@@ -64,14 +71,18 @@ src/
     lazyImport.jsx           shared dynamic-import machinery
     LazyEditor.jsx           dynamic-imports Editor.jsx (see DECISIONS.md, Phase 2)
     LazySession.jsx          dynamic-imports Session.jsx
-    Editor.jsx
+    Editor.jsx               includes Publish/Unpublish (Phase 4)
     Session.jsx              prompt card, duration/timer, end-of-timer modal
     MilkdownEditor.jsx         Crepe wrapped for Preact — math + code blocks
   App.jsx                token gate + view switch (no router yet)
+posts/                  published pieces' markdown — written by Publish, read by render-posts.mjs
 site/
-  index.html              public-root placeholder, copied into dist/ at build time
+  index.html              the public dated-FAQ index: fetches /posts.json, realtime filter, no framework
+  post.css                shared stylesheet for the index and every rendered post page
 scripts/
   assemble-dist.mjs        copies site/ into dist/ after the Vite build
+  renderMarkdown.mjs         markdown-it + KaTeX + Shiki + task-lists, see-also resolution (testable, pure)
+  render-posts.mjs           reads posts/*.md, writes dist/<slug>/index.html + dist/posts.json
 githooks/
   pre-commit               blocks commits containing a GitHub-token-shaped string
 ```
