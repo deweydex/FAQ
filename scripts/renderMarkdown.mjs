@@ -70,6 +70,7 @@ export function renderPostPage({ title, date, category, tags, seeAlsoLinks, body
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${escapeHtml(title)}</title>
+    <script src="/theme.js"></script>
     <link rel="stylesheet" href="/assets/katex/katex.min.css" />
     <link rel="stylesheet" href="/post.css" />
   </head>

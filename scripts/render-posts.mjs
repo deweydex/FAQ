@@ -17,6 +17,37 @@ const repoRoot = path.join(root, '..');
 const postsDir = path.join(repoRoot, 'posts');
 const distDir = path.join(repoRoot, 'dist');
 
+// Same self-hosted-fonts principle as KaTeX below, for the body fonts
+// site/post.css imports (see DECISIONS.md, Phase 5). Only the weight CSS
+// files post.css actually @imports are copied, plus only the specific font
+// files they reference — not each package's full files/ directory, which
+// also carries cyrillic/greek/vietnamese subsets and every other weight
+// (~7.5MB combined) this site never uses.
+const FONT_PACKAGES = {
+  'source-serif-4': ['400.css', '400-italic.css', '700.css'],
+  inter: ['400.css', '400-italic.css', '700.css'],
+};
+
+async function copyFonts(distDir, repoRoot) {
+  for (const [pkg, weightFiles] of Object.entries(FONT_PACKAGES)) {
+    const pkgDir = path.join(repoRoot, 'node_modules', '@fontsource', pkg);
+    const outDir = path.join(distDir, 'assets', 'fonts', pkg);
+    await mkdir(outDir, { recursive: true });
+
+    const referencedFiles = new Set();
+    for (const weightFile of weightFiles) {
+      const css = await readFile(path.join(pkgDir, weightFile), 'utf-8');
+      await writeFile(path.join(outDir, weightFile), css);
+      for (const m of css.matchAll(/url\(\.\/files\/([^)]+)\)/g)) referencedFiles.add(m[1]);
+    }
+
+    await mkdir(path.join(outDir, 'files'), { recursive: true });
+    for (const file of referencedFiles) {
+      await cp(path.join(pkgDir, 'files', file), path.join(outDir, 'files', file));
+    }
+  }
+}
+
 async function loadPosts() {
   if (!existsSync(postsDir)) return [];
   const files = (await readdir(postsDir)).filter((f) => f.endsWith('.md'));
@@ -55,6 +86,8 @@ async function main() {
   await mkdir(path.join(distDir, 'assets', 'katex'), { recursive: true });
   await cp(path.join(katexDir, 'katex.min.css'), path.join(distDir, 'assets', 'katex', 'katex.min.css'));
   await cp(path.join(katexDir, 'fonts'), path.join(distDir, 'assets', 'katex', 'fonts'), { recursive: true });
+
+  await copyFonts(distDir, repoRoot);
 
   for (const post of posts) {
     const bodyHtml = render(post.body);
