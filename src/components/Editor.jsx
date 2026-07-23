@@ -46,6 +46,16 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
 
   const hydratedRef = useRef(Boolean(initialPiece));
   const localSaveTimerRef = useRef(null);
+  const milkdownApiRef = useRef(null);
+
+  // markdownUpdated (MilkdownEditor's onChange) doesn't fire perfectly
+  // synchronously with typing, so `body` state can lag the actual document
+  // by a beat. Every commit point below pulls the true current value
+  // through here instead of trusting `body` directly — otherwise a Save
+  // fired right after the last keystroke could commit stale content.
+  function getCurrentBody() {
+    return milkdownApiRef.current?.getMarkdown() ?? body;
+  }
 
   useEffect(() => {
     if (initialPiece) {
@@ -129,7 +139,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
     const message =
       kind === 'autosave' ? `draft: autosave ${title || '(untitled)'}` : undefined;
     try {
-      const updated = await savePiece(piece.path, piece.sha, nextData, body, message);
+      const updated = await savePiece(piece.path, piece.sha, nextData, getCurrentBody(), message);
       setPiece(updated);
       setSaved(true);
       setDirty(false);
@@ -153,7 +163,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
     setError('');
     const nextData = { ...piece.data, title, status, tags: textToTags(tagsText) };
     try {
-      const updated = await savePiece(piece.path, conflict.sha, nextData, body);
+      const updated = await savePiece(piece.path, conflict.sha, nextData, getCurrentBody());
       setPiece(updated);
       setConflict(null);
       setSaved(true);
@@ -200,7 +210,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
     setError('');
     try {
       const nextData = { ...piece.data, title, status, tags: textToTags(tagsText) };
-      const copy = await duplicatePiece(piece.path, nextData, body);
+      const copy = await duplicatePiece(piece.path, nextData, getCurrentBody());
       clearLocalDraft(piece.path);
       setPiece(copy);
       setTitle(copy.data.title || '');
@@ -220,7 +230,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
     if (!piece || publishing) return;
     setPublishing(true);
     setError('');
-    const current = { ...piece, data: { ...piece.data, title, tags: textToTags(tagsText) }, body };
+    const current = { ...piece, data: { ...piece.data, title, tags: textToTags(tagsText) }, body: getCurrentBody() };
     try {
       const updated = await publishPiece(current);
       setPiece(updated);
@@ -244,7 +254,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
     if (!piece || publishing) return;
     setPublishing(true);
     setError('');
-    const current = { ...piece, data: { ...piece.data, title, tags: textToTags(tagsText) }, body };
+    const current = { ...piece, data: { ...piece.data, title, tags: textToTags(tagsText) }, body: getCurrentBody() };
     try {
       const updated = await unpublishPiece(current);
       setPiece(updated);
@@ -383,6 +393,9 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
           onChange={(next) => {
             setBody(next);
             markDirty();
+          }}
+          onReady={(api) => {
+            milkdownApiRef.current = api;
           }}
         />
 
