@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { hasToken, clearToken } from './lib/storage.js';
 import { TokenEntry } from './components/TokenEntry.jsx';
 import { Home } from './components/Home.jsx';
-import { Editor } from './components/Editor.jsx';
+import { LazyEditor } from './components/LazyEditor.jsx';
 
 export function App() {
   const [connected, setConnected] = useState(hasToken());
@@ -33,7 +33,7 @@ export function App() {
 
   if (view.name === 'editor') {
     return (
-      <Editor
+      <LazyEditor
         path={view.path}
         initialPiece={view.piece}
         onBack={backToHome}
