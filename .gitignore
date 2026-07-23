@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+coverage/
+
+# Any local override config — nothing with a token belongs in git, but this
+# is a second line of defense alongside the githooks/pre-commit check.
+*.local.js
+.env
+.env.*
