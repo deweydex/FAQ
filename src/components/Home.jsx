@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { listPieces, createPiece } from '../lib/pieces.js';
 import { getTokenExpiry, clearToken } from '../lib/storage.js';
 
-export function Home({ onOpenPiece, onPieceCreated, onForgetToken }) {
+export function Home({ onOpenPiece, onPieceCreated, onForgetToken, onStartSession }) {
   const [pieces, setPieces] = useState(null); // null = loading
   const [error, setError] = useState('');
   const [newTitle, setNewTitle] = useState('');
@@ -69,6 +69,12 @@ export function Home({ onOpenPiece, onPieceCreated, onForgetToken }) {
           </button>
         </div>
       </form>
+
+      <div class="row">
+        <button class="secondary" onClick={onStartSession}>
+          Start a session
+        </button>
+      </div>
 
       {pieces === null && <p class="muted">Loading…</p>}
 
