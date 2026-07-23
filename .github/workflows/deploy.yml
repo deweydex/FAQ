@@ -27,7 +27,11 @@ jobs:
 
       - run: npm ci
       - run: npm test
-      - run: npm run build
+
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        # test:e2e's webServer step builds dist/ fresh (see playwright.config.js)
+        # before running against it — no separate `npm run build` step needed.
 
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -396,3 +396,73 @@ with every phase) needs Josh's phone and a real deploy, not a mocked one.
 (the public repo) too. If the current token was scoped to `writing-content`
 only, Publish will fail with a permissions error and a fresh token
 (scoped to both) is needed.
+
+## Cross-cutting: automated E2E suite + EXIT_TESTS.md
+
+Requested directly (not a plan gap): a committed, CI-run end-to-end suite,
+and a single file answering "is this phase actually done" without a
+conversational back-and-forth each time. See `EXIT_TESTS.md` for the
+per-phase breakdown; this section covers how the suite itself is built.
+
+**Playwright (`@playwright/test`), not the ad hoc scripts used to verify
+each phase in this conversation.** Those were real but throwaway — written
+into a scratchpad, run once, never checked in. Formalizing them into
+`tests/e2e/` makes the same checks repeatable and CI-enforced instead of
+something only run when a session happens to think to.
+
+**A stateful in-memory GitHub API mock** (`tests/e2e/githubMock.js`), not
+one-shot mocked response sequences. The ad hoc scripts hard-coded exact
+call orders — fragile, and unable to express "create it, then later prove
+it's actually listed/readable/deletable" in one flow. The mock behaves
+like a real (single-process) fake repo — GET a directory or a file, PUT
+with real SHA-conflict semantics, DELETE — keyed by the same
+`owner/repo`/path shapes `github.js` actually requests, so realistic
+multi-step flows (create → list shows it → edit → publish → check the
+*other* repo's state → unpublish) are expressible and, critically, tests
+can assert on the mock's own stored state directly (not just infer success
+from the UI) since the test and the route handler share one Node process.
+
+**No real token or repo, ever, in this suite** — every test seeds
+`localStorage`'s token directly and lets the mock stand in for
+`api.github.com`. This is deliberate, not a shortcut: a CI secret holding a
+write-capable PAT for a personal single-user app is the wrong tradeoff
+(see the token-handling rules in the original task brief), so "real
+end-to-end against real GitHub" was never the goal — "real enough to catch
+wiring regressions without needing a live credential" is.
+
+**A hand-rolled static file server** (`scripts/serve-dist.mjs`), not the
+`serve` package — same call as the CSV/frontmatter parsers: serving static
+files with the right content-type is a small, fixed thing that doesn't
+need a dependency. Playwright's `webServer` config runs
+`npm run build && node scripts/serve-dist.mjs`, so the suite always tests
+the actual production build (matching how GitHub Pages serves it — the
+`/` + `/app/` split, not Vite's dev server), not a dev-mode approximation.
+
+**Found a real bug, not just test flakiness.** The first draft of the
+reopen-and-confirm-persistence check in `home-and-editor.spec.js` failed
+intermittently in a way that traced to something real: Milkdown's
+`markdownUpdated` listener (the callback wired to `MilkdownEditor`'s
+`onChange`) doesn't fire perfectly synchronously with typing — there's a
+beat of internal scheduling delay. A Save fired immediately after the last
+keystroke could commit whatever `body` state happened to be at that
+instant, which might still be stale (in the test's case, empty). Fixed at
+the source, not by loosening the test: `MilkdownEditor` now exposes
+`getMarkdown()` via an `onReady` callback once Crepe finishes creating,
+and every commit point in `Editor.jsx` and `Session.jsx`
+(`getCurrentBody()`) pulls the true current value through that instead of
+trusting the last `onChange` value. This closes a real, if narrow, way to
+lose the last few words typed before a fast Save — worth having whether or
+not a human would usually type slower than a test script.
+
+**CI wiring**: `npx playwright install --with-deps chromium` then
+`npm run test:e2e`, replacing the old standalone `npm run build` step —
+`test:e2e`'s own `webServer` config already runs the full build before
+serving it, so a separate build step would just repeat the work. A failing
+E2E test fails the job the same way a failing unit test or a broken build
+already did, blocking the deploy that depends on it.
+
+**Vitest and Playwright both look for `*.spec.js`/`*.test.js` by default,
+and their `test()` globals collide if both try to collect the same file.**
+`vite.config.js` now excludes `tests/e2e/**` from vitest's collection;
+`playwright.config.js`'s `testDir` points only at `tests/e2e/`. Two
+runners, two non-overlapping directories, no shared file ever loaded by both.

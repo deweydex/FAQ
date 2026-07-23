@@ -14,7 +14,10 @@ build renders to static pages plus a `posts.json` index for the public
 site's realtime filter. See `writing-app-plan.md` for the full build order
 and `DECISIONS.md` for choices made where the plan didn't specify one —
 including the Phase 3 switch from `.xlsx` to `.csv` for the prompt deck, and
-Phase 4's public-frontmatter shape for published copies.
+Phase 4's public-frontmatter shape for published copies. See
+`EXIT_TESTS.md` for what's automated vs. what still needs a manual pass on
+a phone, per phase — that file, not a conversation, is the answer to "are
+we done with this phase yet."
 
 ## One-time setup
 
@@ -44,11 +47,13 @@ Phase 4's public-frontmatter shape for published copies.
 npm run dev       # local dev server
 npm test          # vitest — frontmatter, slug, pieces, publish, autosave, promptDeck, session, render pipeline, GitHub API layer (mocked fetch)
 npm run build      # vite build + assemble-dist.mjs + render-posts.mjs (renders posts/ into the public site)
+npm run test:e2e  # Playwright — golden paths through the real built app, mocked GitHub API (see EXIT_TESTS.md)
 ```
 
-Pushing to `main` runs the same build + test steps in CI and deploys `dist/`
-to Pages (`.github/workflows/deploy.yml`) — no separate CI step needed for
-posts, since `npm run build` already renders them.
+Pushing to `main` runs `npm test`, then installs Playwright's browser and
+runs `npm run test:e2e` (which builds `dist/` itself before serving it —
+no separate `npm run build` CI step needed), then deploys `dist/` to Pages
+(`.github/workflows/deploy.yml`). Either failing blocks the deploy.
 
 ## Where things live
 
@@ -83,6 +88,13 @@ scripts/
   assemble-dist.mjs        copies site/ into dist/ after the Vite build
   renderMarkdown.mjs         markdown-it + KaTeX + Shiki + task-lists, see-also resolution (testable, pure)
   render-posts.mjs           reads posts/*.md, writes dist/<slug>/index.html + dist/posts.json
+  serve-dist.mjs             minimal static server, used by the E2E suite (and handy for a manual local check)
+tests/
+  e2e/
+    githubMock.js            stateful in-memory fake of the GitHub contents API — no real token needed
+    home-and-editor.spec.js  Phase 1-2 golden path
+    session.spec.js          Phase 3 golden path
+    publish.spec.js          Phase 4 golden path
 githooks/
   pre-commit               blocks commits containing a GitHub-token-shaped string
 ```

@@ -58,6 +58,14 @@ export function Session({ onBack }) {
   const bodyRef = useRef(body);
   bodyRef.current = body;
   const handleModalSaveDraftRef = useRef();
+  const milkdownApiRef = useRef(null);
+
+  // Same reasoning as Editor.jsx: markdownUpdated doesn't fire perfectly
+  // synchronously with typing, so a commit right after the last keystroke
+  // should pull the true current value rather than trust `body` state.
+  function getCurrentBody() {
+    return milkdownApiRef.current?.getMarkdown() ?? body;
+  }
 
   useEffect(() => {
     fetchPromptDeck()
@@ -155,7 +163,7 @@ export function Session({ onBack }) {
     if (!piece) return null;
     const nextData = { ...piece.data, title, ...(status ? { status } : {}) };
     const message = commitMessage || sessionCommitMessage(title, piece.data.prompt);
-    const updated = await savePiece(piece.path, piece.sha, nextData, body, message);
+    const updated = await savePiece(piece.path, piece.sha, nextData, getCurrentBody(), message);
     setPiece(updated);
     recordSessionPiece(updated);
     clearLocalDraft(updated.path);
@@ -484,6 +492,9 @@ export function Session({ onBack }) {
         key={`${piece?.path}:${bodyVersion}`}
         defaultValue={body}
         onChange={setBody}
+        onReady={(api) => {
+          milkdownApiRef.current = api;
+        }}
       />
 
       <div class="row">

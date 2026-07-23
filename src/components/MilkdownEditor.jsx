@@ -14,7 +14,7 @@ const FEATURES = {
   [Crepe.Feature.AI]: false,
 };
 
-export function MilkdownEditor({ defaultValue, onChange }) {
+export function MilkdownEditor({ defaultValue, onChange, onReady }) {
   const rootRef = useRef(null);
   const crepeRef = useRef(null);
 
@@ -30,8 +30,17 @@ export function MilkdownEditor({ defaultValue, onChange }) {
         if (!cancelled) onChange(markdown);
       });
     });
-    crepe.create();
-    crepeRef.current = crepe;
+    crepe.create().then(() => {
+      if (cancelled) return;
+      crepeRef.current = crepe;
+      // markdownUpdated doesn't fire perfectly synchronously with typing —
+      // there's a beat of internal scheduling delay — so a Save triggered
+      // right after the last keystroke could otherwise commit a stale
+      // (possibly still-empty) body. Exposing getMarkdown() lets callers
+      // pull the actual current content at the moment they commit, instead
+      // of only trusting the last onChange value.
+      if (onReady) onReady({ getMarkdown: () => crepe.getMarkdown() });
+    });
 
     return () => {
       cancelled = true;
