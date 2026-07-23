@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { loadPiece, savePiece, deletePiece, duplicatePiece } from '../lib/pieces.js';
+import { publishPiece, unpublishPiece } from '../lib/publish.js';
 import { parseFrontmatter } from '../lib/frontmatter.js';
 import { saveLocalDraft, loadLocalDraft, clearLocalDraft } from '../lib/autosave.js';
 import { MilkdownEditor } from './MilkdownEditor.jsx';
@@ -25,6 +26,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
 
@@ -214,6 +216,54 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
     }
   }
 
+  async function handlePublish() {
+    if (!piece || publishing) return;
+    setPublishing(true);
+    setError('');
+    const current = { ...piece, data: { ...piece.data, title, tags: textToTags(tagsText) }, body };
+    try {
+      const updated = await publishPiece(current);
+      setPiece(updated);
+      setStatus(updated.data.status);
+      setSaved(true);
+      setDirty(false);
+      clearLocalDraft(updated.path);
+    } catch (err) {
+      if (err.name === 'ConflictError' && err.remote) {
+        const parsed = parseFrontmatter(err.remote.content);
+        setConflict({ data: parsed.data, body: parsed.body, sha: err.remote.sha });
+      } else {
+        setError(err.message || 'Could not publish.');
+      }
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  async function handleUnpublish() {
+    if (!piece || publishing) return;
+    setPublishing(true);
+    setError('');
+    const current = { ...piece, data: { ...piece.data, title, tags: textToTags(tagsText) }, body };
+    try {
+      const updated = await unpublishPiece(current);
+      setPiece(updated);
+      setStatus(updated.data.status);
+      setSaved(true);
+      setDirty(false);
+      clearLocalDraft(updated.path);
+    } catch (err) {
+      if (err.name === 'ConflictError' && err.remote) {
+        const parsed = parseFrontmatter(err.remote.content);
+        setConflict({ data: parsed.data, body: parsed.body, sha: err.remote.sha });
+      } else {
+        setError(err.message || 'Could not unpublish.');
+      }
+    } finally {
+      setPublishing(false);
+    }
+  }
+
   async function handleDelete() {
     if (!piece) return;
     if (!window.confirm(`Delete "${title || '(untitled)'}"? This is recoverable from git history, but not from this app.`)) {
@@ -307,21 +357,12 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
           }}
         />
 
-        <label for="edit-status">Status</label>
-        <select
-          id="edit-status"
-          value={status}
-          onChange={(e) => {
-            setStatus(e.currentTarget.value);
-            markDirty();
-          }}
-        >
-          <option value="draft">draft</option>
-          <option value="published">published</option>
-        </select>
-        <p class="muted">
-          Changing this only updates the frontmatter for now — the public-repo publish pipeline is
-          Phase 4.
+        <label>Status</label>
+        <p>
+          <span class={`status-pill ${status}`}>{status}</span>
+          {status === 'published' && piece?.data.published_path && (
+            <span class="muted"> at /{piece.data.published_path}/</span>
+          )}
         </p>
 
         <label for="edit-tags">Tags (comma-separated)</label>
@@ -352,6 +393,15 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
           <button type="button" class="secondary" onClick={handleDuplicate} disabled={duplicating}>
             {duplicating ? 'Duplicating…' : 'Duplicate draft'}
           </button>
+          {status === 'published' ? (
+            <button type="button" class="secondary" onClick={handleUnpublish} disabled={publishing}>
+              {publishing ? 'Unpublishing…' : 'Unpublish'}
+            </button>
+          ) : (
+            <button type="button" class="secondary" onClick={handlePublish} disabled={publishing}>
+              {publishing ? 'Publishing…' : 'Publish'}
+            </button>
+          )}
           <button type="button" class="danger" onClick={handleDelete} disabled={deleting}>
             {deleting ? 'Deleting…' : 'Delete'}
           </button>
