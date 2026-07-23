@@ -1,5 +1,7 @@
+import { useState } from 'preact/hooks';
 import { config } from '../config.js';
 import { getTokenExpiry } from '../lib/storage.js';
+import { getSettings, saveSettings, applySettings } from '../lib/theme.js';
 
 // Computed live from where the app is actually running, not reconstructed
 // from config.js — accurate even behind a custom domain, which guessing a
@@ -23,6 +25,14 @@ export function Settings({ onBack, onForgetToken }) {
   const contentRepo = `${config.GITHUB_OWNER}/${config.CONTENT_REPO}`;
   const publicRepo = `${config.GITHUB_OWNER}/${config.PUBLIC_REPO}`;
 
+  const [settings, setSettings] = useState(getSettings());
+
+  function update(partial) {
+    const next = saveSettings(partial);
+    setSettings(next);
+    applySettings(next);
+  }
+
   return (
     <div>
       <div class="top-bar">
@@ -31,6 +41,69 @@ export function Settings({ onBack, onForgetToken }) {
         </button>
         <h1>Settings</h1>
       </div>
+
+      <label for="settings-theme">Theme</label>
+      <select
+        id="settings-theme"
+        value={settings.theme}
+        onChange={(e) => update({ theme: e.currentTarget.value })}
+      >
+        <option value="system">Follow system</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+
+      <label for="settings-font">Font</label>
+      <select
+        id="settings-font"
+        value={settings.font}
+        onChange={(e) => update({ font: e.currentTarget.value })}
+      >
+        <option value="serif">Serif (Source Serif 4)</option>
+        <option value="sans">Sans (Inter)</option>
+        <option value="mono">Mono</option>
+      </select>
+
+      <label for="settings-font-size">Text size</label>
+      <select
+        id="settings-font-size"
+        value={settings.fontSize}
+        onChange={(e) => update({ fontSize: e.currentTarget.value })}
+      >
+        <option value="small">Small</option>
+        <option value="medium">Medium</option>
+        <option value="large">Large</option>
+      </select>
+
+      <label for="settings-line-width">Line width</label>
+      <select
+        id="settings-line-width"
+        value={settings.lineWidth}
+        onChange={(e) => update({ lineWidth: e.currentTarget.value })}
+      >
+        <option value="narrow">Narrow</option>
+        <option value="medium">Medium</option>
+        <option value="wide">Wide</option>
+      </select>
+
+      <label for="settings-link-color">Link color</label>
+      <input
+        id="settings-link-color"
+        type="color"
+        value={settings.linkColor}
+        onInput={(e) => update({ linkColor: e.currentTarget.value })}
+      />
+
+      <label for="settings-spellcheck">
+        <input
+          id="settings-spellcheck"
+          type="checkbox"
+          checked={settings.spellcheck}
+          onChange={(e) => update({ spellcheck: e.currentTarget.checked })}
+          style="width: auto; display: inline-block; margin-right: 0.5rem;"
+        />
+        Spellcheck while writing
+      </label>
 
       <label>This app</label>
       <p>

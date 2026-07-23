@@ -11,7 +11,10 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/source-serif-4": "^5.3.0",
     "@milkdown/crepe": "^7.21.3",
+    "fuse.js": "^7.5.0",
     "preact": "^10.24.3"
   },
   "devDependencies": {
