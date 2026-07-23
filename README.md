@@ -1,2 +1,61 @@
-# FAQ
-Project to create my website using a FAQ approach 
+# writing-app
+
+The code repo from the two-repo split in `writing-app-plan.md`: this repo is
+public, builds via GitHub Actions, and serves the Pages site — the root URL
+for the future public FAQ site (Phase 4), `/app` for the writing app itself.
+Pieces themselves live in the private `writing-content` repo, which this app
+talks to over the GitHub contents API.
+
+Phase 1 only, right now: token entry, list/create/edit/delete pieces through
+a plain textarea. See `writing-app-plan.md` for the full build order and
+`DECISIONS.md` for choices made where the plan didn't specify one.
+
+## One-time setup
+
+1. Create the two repos on GitHub: the public one this code lives in
+   (`writing-app` by default), and a **private** one for content
+   (`writing-content` by default). Names are configurable in step 3.
+2. Activate the pre-commit token guard: `git config core.hooksPath githooks`
+3. Edit `src/config.js` — set `GITHUB_OWNER` to your GitHub username, and
+   change `CONTENT_REPO` / `PUBLIC_REPO` if you named them differently.
+4. In the `writing-app` repo's GitHub settings → Pages, set Source to
+   **GitHub Actions**.
+5. Create a fine-grained personal access token scoped to just the two repos
+   above, with **Contents: Read and write** permission and nothing else.
+   Don't put it in any file — paste it into the running app's token screen.
+6. `npm install`
+
+## Day to day
+
+```
+npm run dev       # local dev server
+npm test          # vitest — frontmatter, slug, and GitHub API layer (mocked fetch)
+npm run build      # production build into dist/ (app + placeholder site)
+```
+
+Pushing to `main` runs the same build + test steps in CI and deploys `dist/`
+to Pages (`.github/workflows/deploy.yml`).
+
+## Where things live
+
+```
+src/
+  config.js           placeholders for owner/repo names — no secrets
+  lib/
+    storage.js         localStorage: token + captured expiry
+    github.js           GitHub contents API (list/read/create/update/delete)
+    frontmatter.js       parse/serialize the piece frontmatter schema
+    slug.js               filename slugs + collision handling
+    pieces.js               ties the above together into piece-level ops
+  components/
+    TokenEntry.jsx
+    Home.jsx
+    Editor.jsx           plain textarea for now — Milkdown is Phase 2
+  App.jsx                token gate + view switch (no router yet)
+site/
+  index.html              public-root placeholder, copied into dist/ at build time
+scripts/
+  assemble-dist.mjs        copies site/ into dist/ after the Vite build
+githooks/
+  pre-commit               blocks commits containing a GitHub-token-shaped string
+```
