@@ -1,23 +1,106 @@
 # writing-app
 
-The code repo from the two-repo split in `writing-app-plan.md`: this repo is
-public, builds via GitHub Actions, and serves the Pages site — the root URL
-is now the real dated-FAQ public site, `/app` is the writing app itself.
-Pieces themselves live in the private `writing-content` repo, which this app
-talks to over the GitHub contents API.
+A personal, single-user writing app: draft privately, run timed writing
+sessions off a prompt deck, and publish selected pieces to a public,
+searchable FAQ-style site — all backed by git, with no server of its own.
+Built from `writing-app-plan.md`; every deviation and gap-fill along the
+way is recorded in `DECISIONS.md`, and `EXIT_TESTS.md` tracks what's
+verified vs. what still needs a manual pass on a phone.
 
-Phases 1–4 so far: token entry, list/create/edit/delete pieces, a live
-Milkdown editor (math + code blocks), duplicate draft, local autosave, timed
-writing sessions drawn from a prompt deck, and publishing — Publish/Unpublish
-commit a rendered-ready copy to/from this repo's `posts/`, which the same
-build renders to static pages plus a `posts.json` index for the public
-site's realtime filter. See `writing-app-plan.md` for the full build order
-and `DECISIONS.md` for choices made where the plan didn't specify one —
-including the Phase 3 switch from `.xlsx` to `.csv` for the prompt deck, and
-Phase 4's public-frontmatter shape for published copies. See
-`EXIT_TESTS.md` for what's automated vs. what still needs a manual pass on
-a phone, per phase — that file, not a conversation, is the answer to "are
-we done with this phase yet."
+## How it fits together
+
+**Two repos, one reason: GitHub Pages can't be private on a personal
+account.**
+
+- **This repo (`FAQ`, public)** is the code. It builds via GitHub Actions
+  and serves the Pages site two ways from one build: the root URL (`/`) is
+  the public, dated-FAQ site — published pieces, browsable by category,
+  filterable in real time — and `/app/` is the writing app itself, an
+  unadvertised path behind a token gate. Published pieces' markdown lives
+  here too, in `posts/`, committed by the app's Publish action.
+- **`writing-content` (private)** holds everything that isn't meant to be
+  public: every piece as a markdown file with YAML frontmatter, and
+  `faq-chart.csv`, the prompt deck sessions draw from.
+
+**No backend.** The app is a static single-page app (Preact) that talks
+directly to the GitHub REST contents API from the browser, using a
+fine-grained personal access token pasted into the app and kept only in
+`localStorage` — never written to a file, never sent anywhere but
+`api.github.com`. Every save, publish, or delete is a real git commit to
+one of the two repos, so revision history, recovery from a bad edit, and
+"undo" all come free — there's no separate versioning system to build or
+trust.
+
+## Screens
+
+- **Token entry** — paste a fine-grained PAT; the app validates it against
+  the content repo immediately and captures its expiration from GitHub's
+  own response header.
+- **Home** — lists pieces (draft/published), a "New piece" action, and
+  "Start a session."
+- **Editor** — the actual writing surface: a live Milkdown (Notion/Obsidian-
+  style) editor with math (KaTeX) and code blocks (CodeMirror, syntax
+  highlighted). Save, Duplicate draft, Publish/Unpublish, Delete. Autosaves
+  locally every couple of seconds and commits to GitHub on explicit save
+  and on a quiet interval if the buffer is dirty.
+- **Session** — deals a prompt from the deck (optionally filtered by
+  category), with see-also chips linking related prompts. Pick a duration
+  (20/30/45/60 or custom), write against a countdown, and at zero a modal
+  offers Save draft / Publish / Continue / New prompt — or, if ignored,
+  autosaves a draft on its own after a grace period. The timer is never a
+  way to lose work.
+- **Settings** — where the app/public site actually live right now (computed
+  live, not guessed), links to both repos, the prompt-deck path, token
+  expiry, and Forget token. (Theming — dark mode, fonts, sizing — is a
+  later phase; this is the reference/diagnostic half only, see
+  `DECISIONS.md`.)
+- **Public site** (no login, no app code) — a dated FAQ: pieces grouped by
+  category, a realtime search/filter bar, see-also links between published
+  pieces. Pre-rendered at build time (markdown-it + KaTeX + Shiki), so it
+  ships almost no JavaScript of its own.
+
+## Data model
+
+Each piece is one markdown file in the content repo's `content/`:
+
+```yaml
+---
+title: "On why I don't grade on a curve"
+status: draft # draft | published
+prompt: 24 # row # in faq-chart.csv, if started from a session
+tags: [grading curve, fairness]
+created: 2026-07-23T10:14:00Z
+updated: 2026-07-23T10:52:00Z
+published_path: on-why-i-dont-grade-on-a-curve # set at first publish, frozen after
+---
+Body text, GitHub-flavored markdown plus $inline$ and $$display$$ math.
+```
+
+The filename is a slug derived from the title; `-2`, `-3`, ... resolves
+collisions (also how Duplicate draft names its copy). `published_path` is
+only ever set once, at first publish — the plan's "published URLs never
+move" — so a later title change doesn't relocate the live page.
+
+## How publishing works
+
+Publish does two things in one action, from the browser:
+
+1. Looks up the piece's prompt (if any) in the deck for its category and
+   see-also numbers, then writes/overwrites `posts/<slug>.md` in **this**
+   repo — a public copy with its own frontmatter shape (`title, date,
+   slug, tags, prompt, category, seeAlso`), distinct from the private
+   piece's schema.
+2. Flips the private piece to `status: published` and records
+   `published_path`.
+
+From there, the next push to `main` — which happens automatically, since
+Publish's commits land right on `main` — builds the site:
+`scripts/render-posts.mjs` reads every file in `posts/`, renders each
+through `scripts/renderMarkdown.mjs` (markdown-it + `markdown-it-texmath`/
+KaTeX + `markdown-it-task-lists` + Shiki), and writes `dist/<slug>/index.html`
+plus `dist/posts.json` — the index the public site's realtime filter reads.
+Unpublish deletes the public copy and flips status back to draft;
+`published_path` stays, so a later re-publish lands at the same URL.
 
 ## One-time setup
 
@@ -32,28 +115,51 @@ we done with this phase yet."
    **GitHub Actions**.
 5. Create a fine-grained personal access token scoped to just the two repos
    above, with **Contents: Read and write** permission and nothing else —
-   both repos; Phase 4's Publish writes to this repo (`FAQ`) too, not just
+   both repos; Publish writes to this repo (`FAQ`) too, not just
    `writing-content`. Don't put it in any file — paste it into the running
    app's token screen.
 6. `npm install`
-7. For sessions (Phase 3): put `faq-chart.csv` in the content repo's root —
-   export the "FAQ Chart" sheet from Excel/Sheets/Numbers as CSV under that
-   name (see `src/config.js`'s `PROMPT_DECK_PATH`). Not `.xlsx` — see
+7. For sessions: put `faq-chart.csv` in the content repo's root — export
+   the "FAQ Chart" sheet from Excel/Sheets/Numbers as CSV under that name
+   (see `src/config.js`'s `PROMPT_DECK_PATH`). Not `.xlsx` — see
    `DECISIONS.md`.
 
 ## Day to day
 
 ```
 npm run dev       # local dev server
-npm test          # vitest — frontmatter, slug, pieces, publish, autosave, promptDeck, session, render pipeline, GitHub API layer (mocked fetch)
+npm test          # vitest — unit tests (mocked fetch, no real token/repo)
 npm run build      # vite build + assemble-dist.mjs + render-posts.mjs (renders posts/ into the public site)
-npm run test:e2e  # Playwright — golden paths through the real built app, mocked GitHub API (see EXIT_TESTS.md)
+npm run test:e2e  # Playwright — golden paths through the real built app, mocked GitHub API
 ```
 
 Pushing to `main` runs `npm test`, then installs Playwright's browser and
 runs `npm run test:e2e` (which builds `dist/` itself before serving it —
 no separate `npm run build` CI step needed), then deploys `dist/` to Pages
 (`.github/workflows/deploy.yml`). Either failing blocks the deploy.
+
+## Testing strategy
+
+Three layers, each catching a different kind of mistake:
+
+1. **Unit tests** (`npm test`, `vitest`) — pure logic: frontmatter
+   parse/serialize, slugs, the GitHub API layer's conflict handling
+   (mocked `fetch`), CSV parsing, session prompt selection, the markdown
+   render pipeline, publish/unpublish. Fast, no browser.
+2. **E2E tests** (`npm run test:e2e`, `tests/e2e/`, Playwright) — real
+   browser, real built app, against `tests/e2e/githubMock.js`, a stateful
+   in-memory fake of the GitHub contents API (real SHA-conflict semantics,
+   no real token or repo ever). Covers each phase's golden path end to
+   end: create/edit/save/reopen/duplicate/delete, a session's deal/write/
+   save, publish/unpublish checked against the mock's actual stored state.
+   Caught a real bug once already — see `DECISIONS.md`.
+3. **Manual exit tests** (`EXIT_TESTS.md`) — the two things automation
+   can't and shouldn't cover: anything needing a real write-capable token
+   against real repos (no CI secret should ever hold one, for a personal
+   single-user app), and anything needing real phone hardware (touch,
+   virtual keyboard, timers across a backgrounded tab). One file, one
+   checkbox per phase — that file is the answer to "is this phase done,"
+   not a conversation.
 
 ## Where things live
 
@@ -66,17 +172,18 @@ src/
     frontmatter.js       parse/serialize the piece frontmatter schema
     slug.js               filename slugs + collision handling
     pieces.js               piece-level ops (list/load/create/save/duplicate/delete)
-    publish.js                publish/unpublish — the public-repo half (see DECISIONS.md, Phase 4)
+    publish.js                publish/unpublish — the public-repo half
     autosave.js               local-only draft safety net, keyed by piece path
-    promptDeck.js             faq-chart.csv fetch + parse (see DECISIONS.md, Phase 3)
+    promptDeck.js             faq-chart.csv fetch + parse
     session.js                prompt selection, answered-count, commit-message format
   components/
     TokenEntry.jsx
     Home.jsx
+    Settings.jsx             app/public URLs, repo links, token expiry, forget token
     lazyImport.jsx           shared dynamic-import machinery
-    LazyEditor.jsx           dynamic-imports Editor.jsx (see DECISIONS.md, Phase 2)
-    LazySession.jsx          dynamic-imports Session.jsx
-    Editor.jsx               includes Publish/Unpublish (Phase 4)
+    LazyEditor.jsx           dynamic-imports Editor.jsx (Milkdown is real weight — see DECISIONS.md)
+    LazySession.jsx          dynamic-imports Session.jsx (same reason)
+    Editor.jsx               save/duplicate/publish/delete
     Session.jsx              prompt card, duration/timer, end-of-timer modal
     MilkdownEditor.jsx         Crepe wrapped for Preact — math + code blocks
   App.jsx                token gate + view switch (no router yet)
@@ -95,6 +202,10 @@ tests/
     home-and-editor.spec.js  Phase 1-2 golden path
     session.spec.js          Phase 3 golden path
     publish.spec.js          Phase 4 golden path
+    settings.spec.js         Settings screen
 githooks/
   pre-commit               blocks commits containing a GitHub-token-shaped string
+writing-app-plan.md      the spec this was built from
+DECISIONS.md             every choice made where the plan was silent, and why
+EXIT_TESTS.md            automated vs. manual verification, per phase
 ```

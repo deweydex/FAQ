@@ -466,3 +466,43 @@ and their `test()` globals collide if both try to collect the same file.**
 `vite.config.js` now excludes `tests/e2e/**` from vitest's collection;
 `playwright.config.js`'s `testDir` points only at `tests/e2e/`. Two
 runners, two non-overlapping directories, no shared file ever loaded by both.
+
+## Cross-cutting: a Settings screen, ahead of Phase 5 — scoped deliberately
+
+Requested directly: "a place in settings that tells us whatever info we
+might need like where the URL ends up." The plan's Settings screen
+(screens section 5) is Phase 5 scope, and bundles two different kinds of
+thing: reference/diagnostic info (token expiry, forget token) and texture
+(dark mode, font, size, line width, link color, spellcheck). Only the
+first kind is what was asked for here, so `Settings.jsx` is exactly that —
+app/public-site URLs, repo links, prompt-deck path, token expiry, forget
+token. **Theming is still Phase 5's job, not started.** Calling this
+"Settings" rather than something Phase-5-avoidant like "Info" matches the
+plan's own naming and gives the eventual theming panel a screen to grow
+into, rather than requiring a second one later.
+
+**App/public-site URLs are computed from the page's own `window.location`,
+not reconstructed from `config.js`'s `GITHUB_OWNER`/`PUBLIC_REPO`.** The
+app is a client-rendered SPA with no internal routing (view state, not URL
+state — see `App.jsx`'s `view` object), so `window.location.href` at any
+point *is* the app's true root URL, whatever it actually is right now —
+correct even behind a custom domain, where guessing a `github.io` pattern
+from repo names would be wrong. The public site's URL is derived from that
+via `new URL('../', appUrl)` — one directory up from `/app/`, matching the
+plan's `/` + `/app/` split exactly, and equally accurate regardless of
+domain. `publicSiteUrl()` is exported and unit-tested directly
+(`Settings.test.js`) against this exact logic, including the
+un-parseable-input case (returns `null` rather than throwing).
+
+**Fine-grained PAT scopes aren't shown — said plainly, not glossed over.**
+The plan's Settings description says "view scopes"; there's no GitHub
+contents-API endpoint this app already talks to that exposes a fine-grained
+token's actual granted permissions (unlike the expiration, which arrives
+as a response header on every call — see Phase 1 DECISIONS.md). Rather
+than fake it or silently drop the feature, the screen says so and links to
+GitHub's own token settings page where the real answer lives.
+
+**"Forget token" moved from Home's top bar into Settings**, matching where
+the plan actually puts token management. Home's top bar now opens Settings
+instead of forgetting the token directly — one fewer destructive action
+sitting one tap away on the screen you land on every visit.
