@@ -3,7 +3,9 @@ import { fetchPromptDeck } from '../lib/promptDeck.js';
 import { listPieces, createPiece, savePiece } from '../lib/pieces.js';
 import { pickPrompt, computeAnsweredNumbers, listCategories, sessionCommitMessage } from '../lib/session.js';
 import { saveLocalDraft, clearLocalDraft } from '../lib/autosave.js';
+import { getSettings } from '../lib/theme.js';
 import { MilkdownEditor } from './MilkdownEditor.jsx';
+import { SyntaxHelp } from './SyntaxHelp.jsx';
 
 const DURATION_PRESETS = [20, 30, 45, 60];
 const DEFAULT_DURATION = 20;
@@ -435,7 +437,10 @@ export function Session({ onBack }) {
         <span class="muted">
           #{piece?.data.prompt} · {formatClock(Math.max(0, secondsLeft))}
         </span>
-        {saving && <span class="muted">Saving…</span>}
+        <div class="row" style="margin: 0;">
+          <SyntaxHelp />
+          {saving && <span class="muted">Saving…</span>}
+        </div>
       </div>
 
       {error && <div class="error-banner">{error}</div>}
@@ -479,18 +484,27 @@ export function Session({ onBack }) {
         </div>
       )}
 
-      <label for="session-title">Title</label>
+      <label for="session-title" class="visually-hidden">
+        Title
+      </label>
       <input
         id="session-title"
+        class="title-field"
         type="text"
+        placeholder="Title"
         value={title}
         onInput={(e) => setTitle(e.currentTarget.value)}
       />
 
-      <label for="session-body">Body</label>
+      <hr class="piece-divider" />
+
+      <label for="session-body" class="visually-hidden">
+        Body
+      </label>
       <MilkdownEditor
         key={`${piece?.path}:${bodyVersion}`}
         defaultValue={body}
+        spellcheck={getSettings().spellcheck}
         onChange={setBody}
         onReady={(api) => {
           milkdownApiRef.current = api;

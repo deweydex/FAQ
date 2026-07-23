@@ -5,7 +5,7 @@ vi.mock('./storage.js', () => ({
   setTokenExpiry: vi.fn(),
 }));
 
-import { getFile, listDir, createFile, updateFile, deleteFile, ConflictError, GitHubError } from './github.js';
+import { getFile, listDir, createFile, updateFile, deleteFile, listCommits, ConflictError, GitHubError } from './github.js';
 import * as storage from './storage.js';
 
 function jsonResponse(status, body, headers = {}) {
@@ -102,6 +102,34 @@ describe('updateFile', () => {
     global.fetch = vi.fn().mockResolvedValue(jsonResponse(200, { content: { sha: 'updated-sha' } }));
     const result = await updateFile('owner/repo', 'content/x.md', 'body', 'msg', 'current-sha');
     expect(result.content.sha).toBe('updated-sha');
+  });
+});
+
+describe('listCommits', () => {
+  it('maps commits to sha/message/date/url, newest first as returned', async () => {
+    const commits = [
+      {
+        sha: 'aaa111',
+        commit: { message: 'draft: update piece', author: { date: '2026-07-20T10:00:00Z' } },
+        html_url: 'https://github.com/owner/repo/commit/aaa111',
+      },
+      {
+        sha: 'bbb222',
+        commit: { message: 'draft: new piece "x"', committer: { date: '2026-07-18T09:00:00Z' } },
+        html_url: 'https://github.com/owner/repo/commit/bbb222',
+      },
+    ];
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse(200, commits));
+    const result = await listCommits('owner/repo', 'content/x.md');
+    expect(result).toEqual([
+      { sha: 'aaa111', message: 'draft: update piece', date: '2026-07-20T10:00:00Z', url: 'https://github.com/owner/repo/commit/aaa111' },
+      { sha: 'bbb222', message: 'draft: new piece "x"', date: '2026-07-18T09:00:00Z', url: 'https://github.com/owner/repo/commit/bbb222' },
+    ]);
+  });
+
+  it('returns [] on 404 rather than throwing', async () => {
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse(404, {}));
+    expect(await listCommits('owner/repo', 'content/x.md')).toEqual([]);
   });
 });
 
