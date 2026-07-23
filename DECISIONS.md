@@ -113,3 +113,101 @@ version with the code they govern.
 create/edit/delete round trip against a real `writing-content` repo with a
 real token, on a phone. `src/config.js` still holds placeholder owner/repo
 names for exactly this reason.
+
+**Confirmed passed by Josh on his phone** (2026-07-23): create/edit/delete
+round-trip against the real `writing-content` repo. Phase 1 exit test met.
+
+## Phase 2
+
+**Milkdown evaluation: passed, via `@milkdown/crepe`, not a hand-assembled
+`@milkdown/core` + individual plugins.** The plan's library table names
+"Milkdown" generically; investigating the actual current package layout
+(Milkdown 7.21.x) turned up two things worth recording:
+
+- The standalone `@milkdown/plugin-math` package the plan's phrasing evokes
+  stopped being published after `7.5.9` — many versions behind the `7.21.x`
+  core, almost certainly incompatible. Math support still exists, but moved
+  into `@milkdown/crepe`, Milkdown's current "batteries included" editor
+  preset, as a `Latex` feature flag backed by `katex` + `remark-math`. Crepe
+  is also the actively-documented entry point on milkdown.dev now, not raw
+  `@milkdown/core`, so building on it is the currently-supported path, not a
+  workaround.
+- `@milkdown/crepe` (and `@milkdown/components`, which it wraps) depends on
+  **Vue** — a real, non-peer dependency — because several of its node-view
+  widgets (code block chrome, link tooltip, etc.) are internally rendered
+  with Vue regardless of the host app's framework. This is Milkdown's actual
+  current architecture, not a mistake on our part, and it doesn't require
+  writing any Vue code ourselves — Crepe's own API (`new Crepe({...}).create()`)
+  is plain JS, wired into Preact via `useRef`/`useEffect` in
+  `MilkdownEditor.jsx`, no `@milkdown/react` binding needed.
+
+Net cost: the editor chunk is **~473KB gzipped** (Vue + ProseMirror + KaTeX +
+CodeMirror's core, on top of Milkdown itself). That's real weight for a
+single phone screen, so `App.jsx` now dynamic-`import()`s the editor
+(`LazyEditor.jsx`) — the token-entry and Home screens, what every visit
+actually starts on, stay at their original ~12KB gzip and never fetch it.
+Opening a piece is the only path that pays the cost, once, cached after.
+
+**What I could verify here, and what still needs Josh's phone.** Headless
+Chromium at a 390px viewport confirms: the build succeeds, inline math
+(`$E=mc^2$`) renders correctly via KaTeX, code blocks get real CodeMirror
+syntax highlighting with a language picker, and heading/bold live-rendering
+works Obsidian-style. What it could *not* confirm: the exact touch/keyboard
+gesture for exiting a code block or confirming a display-math node didn't
+behave the way a naive scripted "type markdown text" sequence expected —
+consistent with the plan's own warning that math/code editing interactions
+in ProseMirror-style editors are "the fiddliest thing on iOS" and need
+testing on the actual device, not assumed from a desktop headless browser.
+This is exactly the on-device check the plan asks for before Phase 2 is
+considered closed — flagged plainly in the handoff, not glossed over.
+
+**Crepe features enabled:** CodeMirror, Latex, ListItem, LinkTooltip,
+Cursor, Placeholder, BlockEdit, Table (GFM tables, since the plan commits to
+GFM). **Disabled:** ImageBlock (the plan explicitly defers images to their
+own phase — "they become their own phase rather than a tweak" — so no
+half-built upload UI should be sitting there unused), Toolbar and TopBar
+(redundant chrome for a single-column mobile screen; slash-command
+insertion via BlockEdit covers the same ground), AI (unrelated to this
+project, opt-in only anyway).
+
+**Crepe's default theme pads the editable area `60px 120px`** — sized for
+a wide desktop demo. At phone width that leaves so little room the text
+reads as visually centered. Overridden in `app.css` to `0.75rem 0.25rem`.
+Full typography (serif default, size, line width) is Phase 5's job; this is
+only the fix for content being nearly unreadable at 390px in the meantime.
+
+**Frontmatter stays invisible to Milkdown entirely** — the editor only ever
+sees/returns the markdown body (`getMarkdown()`/`markdownUpdated`); title,
+status, and tags remain the plain form fields from Phase 1. Milkdown never
+parses or serializes YAML, so there's no risk of it mangling the
+frontmatter block the plan's schema depends on.
+
+**Duplicate draft** reuses the same `uniqueSlug`/"-2" convention `createPiece`
+already used for a rarer collision case (see Phase 1 notes) — one mechanism,
+two callers. Status is forced to `draft` and `created`/`updated` are
+refreshed to now, per the plan's description; title, tags, and body copy
+verbatim (the plan doesn't say to rename the title on duplicate, and
+silently renaming it would be a surprise, not a service).
+
+**Local autosave: localStorage, not IndexedDB**, keyed by piece path
+(`wa_draft_<path>`) — consistent with the plan's "localStorage/IndexedDB"
+either-or, and consistent with how the token is already stored (`storage.js`).
+Continuous local save is debounced 2s after the buffer goes quiet; the
+GitHub-commit tier fires on explicit Save and on a 2.5-minute quiet interval
+if the buffer is dirty (the plan's example range was "2–3 minutes"). On
+load, if a local draft's `savedAt` is newer than the piece's `updated` from
+the repo, a banner offers Restore/Discard rather than silently picking one —
+same "surface both, don't overwrite" instinct as the SHA-conflict UI from
+Phase 1.
+
+**MilkdownEditor only reads `defaultValue` once, at creation** — Crepe's own
+API has no supported "replace the whole document" call short of destroying
+and recreating the editor. `Editor.jsx` handles this by keying the component
+on `` `${path}:${bodyVersion}` ``, bumping `bodyVersion` on the two cases
+where the buffer is replaced programmatically rather than typed (conflict
+resolution's "Keep theirs", and restoring a local draft) — the remount is
+the intended lever for that, not a workaround.
+
+**Publish is still just a status flip, no public-repo write** — that
+pipeline is Phase 4's scope per the plan's build order; Phase 2 only adds
+Duplicate draft and the editor itself to the plan's screen-3 action list.
