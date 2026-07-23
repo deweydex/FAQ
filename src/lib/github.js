@@ -110,21 +110,6 @@ export async function getFile(repo, filePath) {
 }
 
 /**
- * Reads one file without decoding its base64 content — for binary files
- * (faq-chart.xlsx) where base64ToUtf8's text decode would corrupt the
- * bytes. SheetJS reads a base64 string directly (`{ type: 'base64' }`), so
- * there's no need to go further than this. Returns null if the file doesn't
- * exist, same as getFile.
- */
-export async function getFileBase64(repo, filePath) {
-  const res = await request(`/repos/${repo}/contents/${encodeURIComponent(filePath)}`);
-  if (res.status === 404) return null;
-  if (!res.ok) throw new GitHubError(`Failed to read ${filePath}`, res.status, await res.text());
-  const json = await res.json();
-  return { path: json.path, sha: json.sha, contentBase64: json.content };
-}
-
-/**
  * Creates a new file. Fails naturally (422) if something already exists at
  * that path, since no sha is supplied — the API itself is the collision
  * guard here, so the caller doesn't need to pre-check existence.

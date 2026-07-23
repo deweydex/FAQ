@@ -18,6 +18,8 @@ export const config = {
   // Directory inside CONTENT_REPO where piece markdown files live.
   CONTENT_DIR: 'content',
 
-  // Path to the prompt spreadsheet inside CONTENT_REPO (Phase 3).
-  PROMPT_DECK_PATH: 'faq-chart.xlsx',
+  // Path to the prompt deck inside CONTENT_REPO (Phase 3). CSV, not xlsx —
+  // see DECISIONS.md. Export the "FAQ Chart" sheet as CSV under this name;
+  // "How to Use This" no longer travels in the same file.
+  PROMPT_DECK_PATH: 'faq-chart.csv',
 };

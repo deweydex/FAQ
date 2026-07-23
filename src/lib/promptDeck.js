@@ -1,15 +1,14 @@
-import * as XLSX from 'xlsx';
 import { config } from '../config.js';
-import { getFileBase64 } from './github.js';
+import { getFile } from './github.js';
 
 const REPO = `${config.GITHUB_OWNER}/${config.CONTENT_REPO}`;
 
-// Parses faq-chart.xlsx into prompt objects. Reads the "FAQ Chart" sheet by
-// name (never by position — "How to Use This" is skipped by name too) and
-// its columns by header, so reordering columns in Excel doesn't break this.
-// Thrown errors are meant to surface as a visible error state in the UI —
-// never silently fall back to an empty deck. See writing-app-plan.md and
-// DECISIONS.md for the confirmed real header names and row/category counts.
+// Parses faq-chart.csv into prompt objects, reading columns by header (never
+// by position) so reordering columns in the spreadsheet later doesn't break
+// this. Originally an .xlsx read via SheetJS per the plan; switched to CSV
+// on Josh's call — see DECISIONS.md for why. Thrown errors are meant to
+// surface as a visible error state in the UI — never silently fall back to
+// an empty deck.
 
 export class PromptDeckError extends Error {}
 
@@ -22,6 +21,56 @@ const REQUIRED_HEADERS = [
   'Explanation of Connections',
   'References to Outside Works / Authors',
 ];
+
+/**
+ * Minimal RFC 4180 CSV parser: comma-separated, double-quote quoting,
+ * a doubled quote ("") escapes a literal quote, and quoted fields may
+ * contain commas or newlines. This is the shape Excel/Sheets/Numbers all
+ * produce on "Save/Export as CSV" — not a general-purpose parser, the same
+ * "small hand-rolled reader for a fixed, known shape" call frontmatter.js
+ * already made over pulling in a library.
+ * @returns {string[][]} rows of raw string cells, header row included
+ */
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+  const src = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((r) => !(r.length === 1 && r[0] === ''));
+}
 
 function splitList(value) {
   return String(value ?? '')
@@ -37,59 +86,47 @@ function parseSeeAlso(value) {
 }
 
 /**
- * @param {string} contentBase64 raw base64 content, as returned by the
- *   GitHub contents API (see getFileBase64) — undecoded, since SheetJS
- *   reads base64 directly.
+ * @param {string} csvText the decoded (UTF-8) contents of faq-chart.csv
  * @returns {Array<{number, category, question, tags, seeAlso, connections, outsideWorks}>}
  */
-export function parsePromptDeck(contentBase64) {
-  let workbook;
-  try {
-    workbook = XLSX.read(contentBase64, { type: 'base64' });
-  } catch {
-    throw new PromptDeckError("Couldn't parse faq-chart.xlsx — the file may be corrupted.");
+export function parsePromptDeck(csvText) {
+  const rows = parseCsv(csvText);
+  if (rows.length === 0) {
+    throw new PromptDeckError('faq-chart.csv is empty.');
   }
 
-  const sheet = workbook.Sheets['FAQ Chart'];
-  if (!sheet) {
-    throw new PromptDeckError(
-      `faq-chart.xlsx has no "FAQ Chart" sheet (found: ${workbook.SheetNames.join(', ') || 'none'}).`
-    );
-  }
-
-  const headerRow = XLSX.utils.sheet_to_json(sheet, { header: 1 })[0] || [];
+  const [headerRow, ...dataRows] = rows;
   const missing = REQUIRED_HEADERS.filter((h) => !headerRow.includes(h));
   if (missing.length > 0) {
-    throw new PromptDeckError(
-      `The "FAQ Chart" sheet is missing expected column(s): ${missing.join(', ')}.`
-    );
+    throw new PromptDeckError(`faq-chart.csv is missing expected column(s): ${missing.join(', ')}.`);
   }
 
-  const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-  const prompts = rows
-    .filter((row) => row['#'] !== '' && String(row['Question / Topic']).trim() !== '')
-    .map((row) => ({
-      number: Number(row['#']),
-      category: String(row['Category'] || ''),
-      question: String(row['Question / Topic']),
-      tags: splitList(row['Keywords / Tags']),
-      seeAlso: parseSeeAlso(row['References to Other Questions']),
-      connections: String(row['Explanation of Connections'] || ''),
-      outsideWorks: String(row['References to Outside Works / Authors'] || ''),
+  const col = Object.fromEntries(REQUIRED_HEADERS.map((h) => [h, headerRow.indexOf(h)]));
+
+  const prompts = dataRows
+    .filter((cells) => cells.length > 1 && cells[col['#']] !== '' && cells[col['Question / Topic']]?.trim())
+    .map((cells) => ({
+      number: Number(cells[col['#']]),
+      category: cells[col['Category']] || '',
+      question: cells[col['Question / Topic']],
+      tags: splitList(cells[col['Keywords / Tags']]),
+      seeAlso: parseSeeAlso(cells[col['References to Other Questions']]),
+      connections: cells[col['Explanation of Connections']] || '',
+      outsideWorks: cells[col['References to Outside Works / Authors']] || '',
     }));
 
   if (prompts.length === 0) {
-    throw new PromptDeckError('The "FAQ Chart" sheet has no usable rows.');
+    throw new PromptDeckError('faq-chart.csv has no usable rows.');
   }
 
   return prompts;
 }
 
-/** Fetches faq-chart.xlsx from the content repo and parses it. */
+/** Fetches faq-chart.csv from the content repo and parses it. */
 export async function fetchPromptDeck() {
-  const file = await getFileBase64(REPO, config.PROMPT_DECK_PATH);
+  const file = await getFile(REPO, config.PROMPT_DECK_PATH);
   if (!file) {
     throw new PromptDeckError(`${config.PROMPT_DECK_PATH} wasn't found in ${REPO}.`);
   }
-  return parsePromptDeck(file.contentBase64);
+  return parsePromptDeck(file.content);
 }
