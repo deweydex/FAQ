@@ -36,28 +36,40 @@ trust.
 - **Token entry** — paste a fine-grained PAT; the app validates it against
   the content repo immediately and captures its expiration from GitHub's
   own response header.
-- **Home** — lists pieces (draft/published), a "New piece" action, and
-  "Start a session."
+- **Home** — lists pieces (draft/published), a "New piece" action, "Start a
+  session," and a Fuse.js-powered fuzzy search (title/tags/prompt text)
+  with a draft/published filter toggle.
 - **Editor** — the actual writing surface: a live Milkdown (Notion/Obsidian-
   style) editor with math (KaTeX) and code blocks (CodeMirror, syntax
-  highlighted). Save, Duplicate draft, Publish/Unpublish, Delete. Autosaves
-  locally every couple of seconds and commits to GitHub on explicit save
-  and on a quiet interval if the buffer is dirty.
+  highlighted), laid out with no boxed textarea/input affordances — a
+  borderless title, a pill-shaped tag-chip row, and the editor itself
+  reading as though written directly on the page background (see
+  `DECISIONS.md`, Phase 5). Save, Duplicate draft, Publish/Unpublish,
+  Delete, a per-piece History panel (reads GitHub's own commit history for
+  the file — no versioning system of our own), and an "(i)" syntax-help
+  panel (headings, bold/italic, code, inline/display math, task lists,
+  tables, links). Autosaves locally every couple of seconds and commits to
+  GitHub on explicit save and on a quiet interval if the buffer is dirty.
 - **Session** — deals a prompt from the deck (optionally filtered by
   category), with see-also chips linking related prompts. Pick a duration
   (20/30/45/60 or custom), write against a countdown, and at zero a modal
   offers Save draft / Publish / Continue / New prompt — or, if ignored,
   autosaves a draft on its own after a grace period. The timer is never a
-  way to lose work.
+  way to lose work. Same borderless layout and "(i)" syntax help as the
+  Editor.
 - **Settings** — where the app/public site actually live right now (computed
   live, not guessed), links to both repos, the prompt-deck path, token
-  expiry, and Forget token. (Theming — dark mode, fonts, sizing — is a
-  later phase; this is the reference/diagnostic half only, see
-  `DECISIONS.md`.)
+  expiry, and Forget token, plus the full texture panel: theme (system/
+  light/dark), font (serif/sans/mono), text size, line width, link color,
+  and a spellcheck toggle — applied live via CSS custom properties, and
+  shared with the public site (same origin, same `localStorage` key; see
+  `DECISIONS.md`).
 - **Public site** (no login, no app code) — a dated FAQ: pieces grouped by
   category, a realtime search/filter bar, see-also links between published
   pieces. Pre-rendered at build time (markdown-it + KaTeX + Shiki), so it
-  ships almost no JavaScript of its own.
+  ships almost no JavaScript of its own — `theme.js` (a small, synchronous,
+  unbundled script) is the one exception, applying the same theme/font/
+  size/width/link-color settings the app uses before first paint.
 
 ## Data model
 
@@ -157,9 +169,10 @@ Three layers, each catching a different kind of mistake:
    can't and shouldn't cover: anything needing a real write-capable token
    against real repos (no CI secret should ever hold one, for a personal
    single-user app), and anything needing real phone hardware (touch,
-   virtual keyboard, timers across a backgrounded tab). One file, one
-   checkbox per phase — that file is the answer to "is this phase done,"
-   not a conversation.
+   virtual keyboard, timers across a backgrounded tab, or — Phase 5's exit
+   test — whether dark mode and a serif font actually read well on the
+   device you'll proofread on). One file, one checkbox per phase — that
+   file is the answer to "is this phase done," not a conversation.
 
 ## Where things live
 
@@ -168,7 +181,7 @@ src/
   config.js           owner/repo names — no secrets
   lib/
     storage.js         localStorage: token + captured expiry
-    github.js           GitHub contents API (list/read/create/update/delete)
+    github.js           GitHub contents API (list/read/create/update/delete, per-path commit history)
     frontmatter.js       parse/serialize the piece frontmatter schema
     slug.js               filename slugs + collision handling
     pieces.js               piece-level ops (list/load/create/save/duplicate/delete)
@@ -176,25 +189,30 @@ src/
     autosave.js               local-only draft safety net, keyed by piece path
     promptDeck.js             faq-chart.csv fetch + parse
     session.js                prompt selection, answered-count, commit-message format
+    theme.js                  settings persistence + application (theme/font/size/width/link-color)
+    search.js                  pure helpers behind Home's Fuse.js search + status filter
   components/
     TokenEntry.jsx
-    Home.jsx
-    Settings.jsx             app/public URLs, repo links, token expiry, forget token
+    Home.jsx                search + draft/published filter over the piece list
+    Settings.jsx             app/public URLs, repo links, token expiry, forget token, the texture panel
     lazyImport.jsx           shared dynamic-import machinery
     LazyEditor.jsx           dynamic-imports Editor.jsx (Milkdown is real weight — see DECISIONS.md)
     LazySession.jsx          dynamic-imports Session.jsx (same reason)
-    Editor.jsx               save/duplicate/publish/delete
+    Editor.jsx               save/duplicate/publish/delete/history
     Session.jsx              prompt card, duration/timer, end-of-timer modal
-    MilkdownEditor.jsx         Crepe wrapped for Preact — math + code blocks
+    MilkdownEditor.jsx         Crepe wrapped for Preact — math + code blocks, spellcheck passthrough
+    SyntaxHelp.jsx             the "(i)" markdown/math/code syntax reference panel
+    PieceHistory.jsx           per-piece commit history, reads github.js's listCommits
   App.jsx                token gate + view switch (no router yet)
 posts/                  published pieces' markdown — written by Publish, read by render-posts.mjs
 site/
   index.html              the public dated-FAQ index: fetches /posts.json, realtime filter, no framework
-  post.css                shared stylesheet for the index and every rendered post page
+  post.css                shared stylesheet (same CSS variable names as app.css) for the index and every post page
+  theme.js                 site's own copy of src/lib/theme.js's logic — plain script, no bundler
 scripts/
   assemble-dist.mjs        copies site/ into dist/ after the Vite build
   renderMarkdown.mjs         markdown-it + KaTeX + Shiki + task-lists, see-also resolution (testable, pure)
-  render-posts.mjs           reads posts/*.md, writes dist/<slug>/index.html + dist/posts.json
+  render-posts.mjs           reads posts/*.md, writes dist/<slug>/index.html + dist/posts.json + self-hosted fonts
   serve-dist.mjs             minimal static server, used by the E2E suite (and handy for a manual local check)
 tests/
   e2e/
@@ -202,7 +220,8 @@ tests/
     home-and-editor.spec.js  Phase 1-2 golden path
     session.spec.js          Phase 3 golden path
     publish.spec.js          Phase 4 golden path
-    settings.spec.js         Settings screen
+    settings.spec.js         Settings screen (reference/diagnostic half)
+    phase5.spec.js           theming, search/filter, syntax help, piece history, spellcheck
 githooks/
   pre-commit               blocks commits containing a GitHub-token-shaped string
 writing-app-plan.md      the spec this was built from

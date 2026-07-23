@@ -83,6 +83,30 @@ infrastructure this repo doesn't control from a test.
 - [ ] Publish a piece; confirm it's readable and filterable at the public
   URL within two minutes. Unpublish; confirm it's removed.
 
+## Phase 5 — settings and texture
+
+**Automated:**
+- Unit: `src/lib/theme.test.js` (settings defaults/merge/corrupt-storage
+  fallback, `applySettings` resolving `system` vs. an explicit theme, CSS
+  variables set from the font/size/link-color tables), `src/lib/search.test.js`
+  (`attachPromptText`, `filterByStatus`), `src/lib/github.test.js`'s
+  `listCommits` cases (mapping, 404-to-empty-list)
+- E2E: `tests/e2e/phase5.spec.js` — Settings' theme/font selection updates
+  `<html>`'s `data-theme` and `--font-family`, and survives a reload;
+  toggling spellcheck off is reflected as `spellcheck="false"` the next
+  time the editor opens; Home's search narrows the list and the
+  draft/published filter isolates each; the "(i)" syntax-help panel opens
+  and closes; the History panel opens (and shows its empty state against
+  the mock, which has no commits endpoint)
+
+**Not automated, on purpose:** whether dark mode and the serif font
+actually read well on a real phone screen — that's a subjective, on-device
+judgment call the plan's own exit test asks for, not something a headless
+browser check can stand in for.
+
+**Manual (Josh, on phone):**
+- [ ] Dark mode + serif reads well enough to proofread on.
+
 ## Adding a phase
 
 When Phase 5 (or beyond) lands: add a section here in the same shape

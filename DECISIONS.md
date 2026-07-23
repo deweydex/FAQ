@@ -506,3 +506,155 @@ GitHub's own token settings page where the real answer lives.
 the plan actually puts token management. Home's top bar now opens Settings
 instead of forgetting the token directly — one fewer destructive action
 sitting one tap away on the screen you land on every visit.
+
+## Phase 5
+
+**`src/lib/theme.js` is the single source of truth for settings** —
+`localStorage` key `wa_settings`, defaults `{theme: 'system', font: 'serif',
+fontSize: 'medium', lineWidth: 'medium', linkColor: '#2f5d50', spellcheck:
+true}` — applied as CSS custom properties (`--font-family`,
+`--base-font-size`, `--line-width`, `--link-color`) plus a `data-theme`
+attribute on `<html>`, per the plan's exact settings list. `Settings.jsx`
+(already built ahead of Phase 5 for the reference/diagnostic half — see the
+cross-cutting section above) now grows the texture half: `<select>`s for
+theme/font/size/width, a color input for link color, a checkbox for
+spellcheck, each calling `saveSettings()` + `applySettings()` immediately so
+the effect is visible without a page reload.
+
+**Two new runtime dependencies: `@fontsource/source-serif-4` and
+`@fontsource/inter`.** The plan's library table names "Source Serif 4 or
+Literata" and "system stack or Inter" as the font choices, and both ship
+self-hostable per-weight CSS files referencing local `.woff2`/`.woff`
+assets — no CDN fetch, same principle already applied to KaTeX's fonts in
+Phase 2/4. Only the weights actually used (400, 400-italic, 700) are
+imported on the app side (Vite's CSS pipeline resolves and bundles just
+those); the public site copies only the same three weights' referenced font
+files at build time (see below) rather than each package's full `files/`
+directory (which also carries cyrillic/greek/vietnamese subsets and every
+other weight — ~7.5MB combined, most of it dead weight for this site).
+
+**Crepe's editor theme is overridden via its own CSS custom properties**
+(`--crepe-color-background`, `--crepe-color-on-background`, etc., all
+scoped to `.milkdown`), remapped in `app.css` under a
+`.milkdown-editor .milkdown { ... }` selector — higher specificity than
+Crepe's own `.milkdown { ... }` rule, so it wins regardless of stylesheet
+load order without needing `!important`. This is how the editor follows
+dark mode and font choice instead of keeping its own fixed light palette.
+
+**Public site theming duplicates `src/lib/theme.js`'s logic into
+`site/theme.js`, rather than sharing code.** The public site ships no
+bundler (Phase 4's deliberate choice — see the cross-cutting notes above),
+so there's nothing to import the app's module into; `site/theme.js` is a
+plain, synchronous script with the same `wa_settings` key, defaults, and
+`FONT_STACKS`/`FONT_SIZES`/`LINE_WIDTHS` tables, copy-pasted rather than
+imported. This works because the app (`/app/`) and the public site (`/`)
+are the same origin, so `localStorage` is shared even though the two are
+built completely differently — a setting changed in the app is already in
+effect the next time a published piece is read. `site/post.css` uses the
+exact same CSS variable names as `app.css` (`--ink`, `--paper`, `--surface`,
+`--line`, `--muted`, `--accent`, `--font-family`, `--font-mono`,
+`--base-font-size`, `--line-width`, `--link-color`) for the same reason —
+one shared vocabulary, two independent stylesheets.
+
+**Flash-of-wrong-theme prevention: an inline `<head>` script in `index.html`
+(the app shell), and `site/theme.js` loaded synchronously (not `defer`, not
+`type="module"`) before the stylesheet in both `site/index.html` and every
+generated post page (`renderPostPage()` in `scripts/renderMarkdown.mjs`).**
+Each of these is a separate HTML document that must self-bootstrap before
+its own first paint — there's no single shared "app load" moment to hook
+for a static multi-page site — so the small duplication across three
+places (app shell, site index, post template) is accepted as the normal
+cost of that shape, not a maintenance gap. `index.html`'s inline version
+only sets `data-theme` (font/size/width/link-color are applied a moment
+later by `main.jsx`'s `applySettings(getSettings())`, since the app is a
+single bundled entry point); `site/theme.js` sets everything at once,
+since for the static site it *is* the entire bootstrap.
+
+**Font/size/width/link-color copy is the app's own CSS custom properties on
+`<html>`, computed once at `main.jsx` startup** — `applySettings(getSettings())`
+runs before `render()`, so the first paint already reflects stored settings
+rather than a default flash-then-correct.
+
+**Fuse.js wired into Home's search**, per the plan's library table — fuzzy
+match over `title`, `tags`, and (new) `promptText`, the prompt deck's
+question text for pieces that started from a session prompt. Pulling in the
+deck for this is an extra `fetchPromptDeck()` call on Home mount, made
+non-critical (same pattern as `Session.jsx`'s answered-count fetch): if it
+fails, search still works over title/tags alone rather than blocking the
+screen. `src/lib/search.js` holds the two pure pieces (`attachPromptText`,
+`filterByStatus`) so they're unit-testable without Fuse.js or a rendered
+DOM; the draft/published filter is a three-way button toggle (all/draft/
+published), not a checkbox, to make the current selection visible at a
+glance.
+
+**Per-piece history reads GitHub's own commits-for-a-path endpoint**
+(`GET /repos/{repo}/commits?path=...`), added as `listCommits()` in
+`github.js` — no versioning system of our own, exactly as the plan's "git
+*is* your version history" section promises. Rendered as a small panel
+(`PieceHistory.jsx`) opened from a "History" button in the Editor, listing
+each commit's message/date linked out to GitHub's own commit view. A 404
+(e.g. a brand-new piece with no history yet, or the mocked API in tests)
+resolves to an empty list rather than an error — an unwritten history is a
+normal state, not a failure.
+
+**See-also chips in sessions need no Phase 5 work** — `Session.jsx`
+already renders them (Phase 3, from the prompt deck's `References to Other
+Questions` column). Noted here only so this file has a record that the
+plan's Phase 5 bullet was checked, not silently skipped.
+
+**A syntax/help "(i)" icon** (`SyntaxHelp.jsx`) — requested directly,
+matching the plan's own screens-2/3 spirit of not making math/code syntax
+something you have to already know. A small round button next to the
+status pill in the Editor's and Session's top bar opens a static cheat
+sheet (headings, bold/italic, inline/block code, inline/display math, task
+lists, tables, links) — reference only, not a live preview, since the
+editor already renders these live as you type.
+
+**Minimal, borderless editor layout — a mid-build request, not a plan
+gap.** Requested directly: no boxed textarea/input affordances, text
+reading as though written directly on the page background. `app.css`'s
+`.milkdown-editor` lost its border/background/padding (it already inherits
+`var(--paper)` via the Crepe variable overrides above, so removing the box
+just lets that show through); the Editor's title field became a borderless,
+larger `input.title-field` with a placeholder instead of a label-above-box
+pattern; tags became a row of pill-shaped chips with a dashed "+" pill to
+add one, instead of a comma-separated text box (`Editor.jsx`'s `addTag`/
+`removeTag`, backed by the same `tagsText` string state and
+`textToTags`/`tagsToText` round-trip already there — the chip UI is a
+different view over the same data, not a new storage shape). A hairline
+`<hr class="piece-divider">` replaces the boxed-section boundary. Visible
+`<label>`s that would reintroduce the "form" look are kept as
+`.visually-hidden` for screen readers rather than dropped outright.
+
+**Known limitation, not fixed here: Shiki-highlighted code blocks don't
+follow dark mode.** `scripts/renderMarkdown.mjs` renders fenced code with a
+single fixed theme (`github-light`) baked in as inline styles per token —
+that's how Shiki's synchronous, build-time `codeToHtml` call works (see
+Phase 4 DECISIONS.md). Dark-mode CSS variables can't override inline
+`style="color:#24292e"` attributes. Fixing this properly means Shiki's
+dual-theme mode (`themes: {light, dark}` plus CSS-variable output and a
+theme-switching rule) — real added complexity for a case that doesn't
+block the Phase 5 exit test, which is about prose readability
+("proofread on"), not code blocks specifically. Left as a documented gap
+for a future pass, not silently accepted.
+
+**Verified**: `src/lib/theme.test.js` (settings defaults/merge/corrupt-
+storage fallback, `applySettings` resolving `system` vs. an explicit
+choice, CSS variables set correctly), `src/lib/search.test.js`
+(`attachPromptText`/`filterByStatus`), `github.test.js`'s new
+`listCommits` cases (mapping, 404-to-empty-list). E2E
+(`tests/e2e/phase5.spec.js`): theme/font selection updates `<html>`'s
+`data-theme` and `--font-family` and survives a reload; toggling spellcheck
+off in Settings is reflected as `spellcheck="false"` the next time the
+editor opens; Home's search narrows the list and the draft/published
+filter isolates each; the "(i)" syntax panel opens and closes; the History
+panel opens and shows its (mock-appropriate) empty state. A full build was
+also run and served locally to confirm the public site's font files and
+`theme.js`/`post.css` actually resolve (200s, not 404s) — see the dist
+smoke check run alongside this phase's commits.
+
+**Not verified here, needs Josh's phone, per the plan's exact Phase 5 exit
+test:** "dark mode + serif on the phone reads well enough to proofread
+on." Nothing here substitutes for that. The Phase 4 manual exit test
+(publish/unpublish live within two minutes) is also still outstanding —
+see `EXIT_TESTS.md`.
