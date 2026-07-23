@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/assemble-dist.mjs",
+    "build": "vite build && node scripts/assemble-dist.mjs && node scripts/render-posts.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },
@@ -15,6 +15,11 @@
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.9.3",
+    "katex": "^0.18.1",
+    "markdown-it": "^14.3.0",
+    "markdown-it-task-lists": "^2.1.1",
+    "markdown-it-texmath": "^1.0.0",
+    "shiki": "^4.3.1",
     "vite": "^5.4.11",
     "vitest": "^2.1.8"
   }
