@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { listPieces, createPiece } from '../lib/pieces.js';
-import { getTokenExpiry, clearToken } from '../lib/storage.js';
 
-export function Home({ onOpenPiece, onPieceCreated, onForgetToken, onStartSession }) {
+export function Home({ onOpenPiece, onPieceCreated, onOpenSettings, onStartSession }) {
   const [pieces, setPieces] = useState(null); // null = loading
   const [error, setError] = useState('');
   const [newTitle, setNewTitle] = useState('');
@@ -38,18 +37,14 @@ export function Home({ onOpenPiece, onPieceCreated, onForgetToken, onStartSessio
     }
   }
 
-  const expiry = getTokenExpiry();
-
   return (
     <div>
       <div class="top-bar">
         <h1>Pieces</h1>
-        <button class="secondary" onClick={onForgetToken} title="Forget token">
-          Forget token
+        <button class="secondary" onClick={onOpenSettings} title="Settings">
+          Settings
         </button>
       </div>
-
-      {expiry && <p class="muted">Token expires {new Date(expiry).toLocaleDateString()}</p>}
 
       {error && <div class="error-banner">{error}</div>}
 

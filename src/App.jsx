@@ -4,10 +4,11 @@ import { TokenEntry } from './components/TokenEntry.jsx';
 import { Home } from './components/Home.jsx';
 import { LazyEditor } from './components/LazyEditor.jsx';
 import { LazySession } from './components/LazySession.jsx';
+import { Settings } from './components/Settings.jsx';
 
 export function App() {
   const [connected, setConnected] = useState(hasToken());
-  // view: { name: 'home' } | { name: 'editor', path?: string, piece?: object } | { name: 'session' }
+  // view: { name: 'home' } | { name: 'editor', path?: string, piece?: object } | { name: 'session' } | { name: 'settings' }
   const [view, setView] = useState({ name: 'home' });
 
   if (!connected) {
@@ -28,6 +29,10 @@ export function App() {
 
   function startSession() {
     setView({ name: 'session' });
+  }
+
+  function openSettings() {
+    setView({ name: 'settings' });
   }
 
   function forgetToken() {
@@ -51,11 +56,15 @@ export function App() {
     return <LazySession onBack={backToHome} />;
   }
 
+  if (view.name === 'settings') {
+    return <Settings onBack={backToHome} onForgetToken={forgetToken} />;
+  }
+
   return (
     <Home
       onOpenPiece={openPiece}
       onPieceCreated={openCreatedPiece}
-      onForgetToken={forgetToken}
+      onOpenSettings={openSettings}
       onStartSession={startSession}
     />
   );
