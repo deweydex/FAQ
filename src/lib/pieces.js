@@ -56,9 +56,13 @@ export async function loadPiece(path) {
 
 /**
  * Creates a new draft piece from a title, returning its path/sha/data/body
- * so the editor can open straight into it.
+ * so the editor can open straight into it. Pass `promptNumber` when the
+ * piece starts from a session prompt (Phase 3) — it's recorded in
+ * frontmatter per the plan's schema, and used to derive answered/unanswered
+ * prompt tracking (see session.js's computeAnsweredNumbers) rather than
+ * tracking that separately.
  */
-export async function createPiece(title) {
+export async function createPiece(title, { promptNumber } = {}) {
   const entries = await listDir(REPO, DIR);
   const existingSlugs = entries
     .filter((e) => e.type === 'file' && e.name.endsWith('.md'))
@@ -70,12 +74,17 @@ export async function createPiece(title) {
   const data = {
     title: title || '(untitled)',
     status: 'draft',
+    ...(promptNumber != null ? { prompt: promptNumber } : {}),
     tags: [],
     created: timestamp,
     updated: timestamp,
   };
   const content = stringifyFrontmatter(data, '');
-  const result = await createFile(REPO, path, content, `draft: new piece "${title || '(untitled)'}"`);
+  const message =
+    promptNumber != null
+      ? `draft: ${title || '(untitled)'} (session, prompt #${promptNumber})`
+      : `draft: new piece "${title || '(untitled)'}"`;
+  const result = await createFile(REPO, path, content, message);
   return { path, sha: result.content.sha, data, body: '' };
 }
 
