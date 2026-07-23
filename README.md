@@ -6,9 +6,10 @@ for the future public FAQ site (Phase 4), `/app` for the writing app itself.
 Pieces themselves live in the private `writing-content` repo, which this app
 talks to over the GitHub contents API.
 
-Phase 1 only, right now: token entry, list/create/edit/delete pieces through
-a plain textarea. See `writing-app-plan.md` for the full build order and
-`DECISIONS.md` for choices made where the plan didn't specify one.
+Phases 1–2 so far: token entry, list/create/edit/delete pieces, a live
+Milkdown editor (math + code blocks), duplicate draft, and local autosave.
+See `writing-app-plan.md` for the full build order and `DECISIONS.md` for
+choices made where the plan didn't specify one.
 
 ## One-time setup
 
@@ -30,7 +31,7 @@ a plain textarea. See `writing-app-plan.md` for the full build order and
 
 ```
 npm run dev       # local dev server
-npm test          # vitest — frontmatter, slug, and GitHub API layer (mocked fetch)
+npm test          # vitest — frontmatter, slug, pieces, autosave, GitHub API layer (mocked fetch)
 npm run build      # production build into dist/ (app + placeholder site)
 ```
 
@@ -41,17 +42,20 @@ to Pages (`.github/workflows/deploy.yml`).
 
 ```
 src/
-  config.js           placeholders for owner/repo names — no secrets
+  config.js           owner/repo names — no secrets
   lib/
     storage.js         localStorage: token + captured expiry
     github.js           GitHub contents API (list/read/create/update/delete)
     frontmatter.js       parse/serialize the piece frontmatter schema
     slug.js               filename slugs + collision handling
-    pieces.js               ties the above together into piece-level ops
+    pieces.js               piece-level ops (list/load/create/save/duplicate/delete)
+    autosave.js               local-only draft safety net, keyed by piece path
   components/
     TokenEntry.jsx
     Home.jsx
-    Editor.jsx           plain textarea for now — Milkdown is Phase 2
+    LazyEditor.jsx           dynamic-imports Editor.jsx (see DECISIONS.md, Phase 2)
+    Editor.jsx
+    MilkdownEditor.jsx         Crepe wrapped for Preact — math + code blocks
   App.jsx                token gate + view switch (no router yet)
 site/
   index.html              public-root placeholder, copied into dist/ at build time

@@ -96,3 +96,24 @@ export async function savePiece(path, sha, data, body, commitMessage) {
 export async function deletePiece(path, sha, title) {
   await deleteFile(REPO, path, sha, `delete: ${title}`);
 }
+
+/**
+ * Duplicates a piece: same title/tags/body, a fresh slug (the plan's "-2"
+ * suffix convention, reused via uniqueSlug), status forced to draft, and new
+ * created/updated timestamps — it's a new file in git, not a copy of history.
+ */
+export async function duplicatePiece(path, data, body) {
+  const entries = await listDir(REPO, DIR);
+  const existingSlugs = entries
+    .filter((e) => e.type === 'file' && e.name.endsWith('.md'))
+    .map((e) => e.name.replace(/\.md$/, ''));
+
+  const currentSlug = path.slice(DIR.length + 1).replace(/\.md$/, '');
+  const slug = uniqueSlug(currentSlug, existingSlugs);
+  const newPath = pathFor(slug);
+  const timestamp = nowIso();
+  const nextData = { ...data, status: 'draft', created: timestamp, updated: timestamp };
+  const content = stringifyFrontmatter(nextData, body);
+  const result = await createFile(REPO, newPath, content, `draft: duplicate "${data.title}"`);
+  return { path: newPath, sha: result.content.sha, data: nextData, body };
+}

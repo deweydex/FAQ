@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'preact/hooks';
-import { loadPiece, savePiece, deletePiece } from '../lib/pieces.js';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { loadPiece, savePiece, deletePiece, duplicatePiece } from '../lib/pieces.js';
 import { parseFrontmatter } from '../lib/frontmatter.js';
+import { saveLocalDraft, loadLocalDraft, clearLocalDraft } from '../lib/autosave.js';
+import { MilkdownEditor } from './MilkdownEditor.jsx';
+
+const LOCAL_AUTOSAVE_DEBOUNCE_MS = 2000;
+const AUTO_COMMIT_INTERVAL_MS = 150000; // 2.5 minutes, per the plan's "quiet interval"
 
 function tagsToText(tags) {
   return (tags || []).join(', ');
@@ -19,7 +24,9 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [dirty, setDirty] = useState(false);
 
   const [title, setTitle] = useState(initialPiece?.data.title || '');
   const [status, setStatus] = useState(initialPiece?.data.status || 'draft');
@@ -27,9 +34,22 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
   const [body, setBody] = useState(initialPiece?.body || '');
 
   const [conflict, setConflict] = useState(null); // { data, body, sha } of remote copy
+  const [localDraft, setLocalDraft] = useState(null); // newer localStorage copy, offered as a restore
+
+  // MilkdownEditor only reads its `defaultValue` once, at creation (see
+  // MilkdownEditor.jsx) — remounting is how we hand it a new body wholesale,
+  // for the cases where we replace the buffer ourselves rather than the user
+  // typing (conflict resolution, local-draft restore). Bumped alongside those.
+  const [bodyVersion, setBodyVersion] = useState(0);
+
+  const hydratedRef = useRef(Boolean(initialPiece));
+  const localSaveTimerRef = useRef(null);
 
   useEffect(() => {
-    if (initialPiece) return;
+    if (initialPiece) {
+      checkForNewerLocalDraft(initialPiece.path, initialPiece.data);
+      return;
+    }
     (async () => {
       try {
         const loaded = await loadPiece(path);
@@ -42,28 +62,76 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
         setStatus(loaded.data.status || 'draft');
         setTagsText(tagsToText(loaded.data.tags));
         setBody(loaded.body || '');
+        checkForNewerLocalDraft(loaded.path, loaded.data);
       } catch (err) {
         setError(err.message || 'Could not load this piece.');
       } finally {
         setLoading(false);
+        hydratedRef.current = true;
       }
     })();
   }, [path]);
 
-  function markDirty() {
-    setSaved(false);
+  function checkForNewerLocalDraft(piecePath, remoteData) {
+    const draft = loadLocalDraft(piecePath);
+    // Date comparison, not string comparison: savedAt carries milliseconds
+    // and remoteData.updated doesn't, so lexicographic compare mis-orders
+    // timestamps that land in the same second.
+    if (draft && new Date(draft.savedAt) > new Date(remoteData.updated || 0)) {
+      setLocalDraft(draft);
+    }
   }
 
-  async function handleSave(e) {
-    e?.preventDefault();
+  function markDirty() {
+    setSaved(false);
+    setDirty(true);
+  }
+
+  // Continuous local autosave: a few seconds after the buffer goes quiet,
+  // stash it in localStorage. This is the safety net, independent of commits
+  // to GitHub — closing the tab mid-thought shouldn't lose anything.
+  useEffect(() => {
+    if (!hydratedRef.current || !piece) return;
+    if (localSaveTimerRef.current) clearTimeout(localSaveTimerRef.current);
+    localSaveTimerRef.current = setTimeout(() => {
+      saveLocalDraft(piece.path, { title, status, tags: textToTags(tagsText) }, body);
+    }, LOCAL_AUTOSAVE_DEBOUNCE_MS);
+    return () => clearTimeout(localSaveTimerRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [title, status, tagsText, body]);
+
+  // Commits on a quiet interval if the buffer is dirty — the second autosave
+  // tier from the plan, distinct from the local-only one above. The interval
+  // itself is only (re)created when `piece` changes, so it calls through
+  // handleSaveRef rather than closing over `handleSave` directly — otherwise
+  // it would keep re-invoking whatever title/body values were current when
+  // the interval was set up, not the latest ones.
+  const handleSaveRef = useRef();
+  useEffect(() => {
     if (!piece) return;
+    const id = setInterval(() => {
+      setDirty((currentlyDirty) => {
+        if (currentlyDirty) handleSaveRef.current(null, 'autosave');
+        return currentlyDirty;
+      });
+    }, AUTO_COMMIT_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [piece]);
+
+  async function handleSave(e, kind) {
+    e?.preventDefault();
+    if (!piece || saving) return;
     setSaving(true);
     setError('');
     const nextData = { ...piece.data, title, status, tags: textToTags(tagsText) };
+    const message =
+      kind === 'autosave' ? `draft: autosave ${title || '(untitled)'}` : undefined;
     try {
-      const updated = await savePiece(piece.path, piece.sha, nextData, body);
+      const updated = await savePiece(piece.path, piece.sha, nextData, body, message);
       setPiece(updated);
       setSaved(true);
+      setDirty(false);
+      clearLocalDraft(updated.path);
     } catch (err) {
       if (err.name === 'ConflictError' && err.remote) {
         const parsed = parseFrontmatter(err.remote.content);
@@ -75,6 +143,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
       setSaving(false);
     }
   }
+  handleSaveRef.current = handleSave;
 
   async function handleKeepMine() {
     if (!piece || !conflict) return;
@@ -86,6 +155,8 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
       setPiece(updated);
       setConflict(null);
       setSaved(true);
+      setDirty(false);
+      clearLocalDraft(updated.path);
     } catch (err) {
       setError(err.message || 'Could not save over the remote copy.');
     } finally {
@@ -101,6 +172,46 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
     setTagsText(tagsToText(conflict.data.tags));
     setBody(conflict.body || '');
     setConflict(null);
+    setBodyVersion((v) => v + 1);
+  }
+
+  function handleRestoreLocalDraft() {
+    if (!localDraft) return;
+    setTitle(localDraft.data.title || '');
+    setStatus(localDraft.data.status || 'draft');
+    setTagsText(tagsToText(localDraft.data.tags));
+    setBody(localDraft.body || '');
+    setLocalDraft(null);
+    setBodyVersion((v) => v + 1);
+    markDirty();
+  }
+
+  function handleDiscardLocalDraft() {
+    if (!piece) return;
+    clearLocalDraft(piece.path);
+    setLocalDraft(null);
+  }
+
+  async function handleDuplicate() {
+    if (!piece) return;
+    setDuplicating(true);
+    setError('');
+    try {
+      const nextData = { ...piece.data, title, status, tags: textToTags(tagsText) };
+      const copy = await duplicatePiece(piece.path, nextData, body);
+      clearLocalDraft(piece.path);
+      setPiece(copy);
+      setTitle(copy.data.title || '');
+      setStatus(copy.data.status || 'draft');
+      setTagsText(tagsToText(copy.data.tags));
+      setBody(copy.body || '');
+      setSaved(true);
+      setDirty(false);
+    } catch (err) {
+      setError(err.message || 'Could not duplicate this piece.');
+    } finally {
+      setDuplicating(false);
+    }
   }
 
   async function handleDelete() {
@@ -112,6 +223,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
     setError('');
     try {
       await deletePiece(piece.path, piece.sha, title);
+      clearLocalDraft(piece.path);
       onDeleted();
     } catch (err) {
       if (err.name === 'ConflictError') {
@@ -145,6 +257,23 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
       </div>
 
       {error && <div class="error-banner">{error}</div>}
+
+      {localDraft && (
+        <div class="conflict-panel">
+          <h2>A newer draft is saved on this device</h2>
+          <p class="subdued">
+            This browser has local changes from {new Date(localDraft.savedAt).toLocaleString()},
+            after this piece's last save to GitHub. Restore them, or discard and keep what's on
+            GitHub.
+          </p>
+          <div class="row">
+            <button onClick={handleRestoreLocalDraft}>Restore</button>
+            <button class="secondary" onClick={handleDiscardLocalDraft}>
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
 
       {conflict && (
         <div class="conflict-panel">
@@ -207,11 +336,11 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
         />
 
         <label for="edit-body">Body</label>
-        <textarea
-          id="edit-body"
-          value={body}
-          onInput={(e) => {
-            setBody(e.currentTarget.value);
+        <MilkdownEditor
+          key={`${piece?.path}:${bodyVersion}`}
+          defaultValue={body}
+          onChange={(next) => {
+            setBody(next);
             markDirty();
           }}
         />
@@ -219,6 +348,9 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
         <div class="row">
           <button type="submit" disabled={saving}>
             {saving ? 'Saving…' : 'Save'}
+          </button>
+          <button type="button" class="secondary" onClick={handleDuplicate} disabled={duplicating}>
+            {duplicating ? 'Duplicating…' : 'Duplicate draft'}
           </button>
           <button type="button" class="danger" onClick={handleDelete} disabled={deleting}>
             {deleting ? 'Deleting…' : 'Delete'}
