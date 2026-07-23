@@ -4,19 +4,84 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Writing</title>
-    <style>
-      body {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-        max-width: 32rem;
-        margin: 4rem auto;
-        padding: 0 1.5rem;
-        color: #1a1a1a;
-        line-height: 1.5;
-      }
-    </style>
+    <link rel="stylesheet" href="/post.css" />
   </head>
   <body>
     <h1>Writing</h1>
-    <p>Published pieces will appear here. This site is under construction.</p>
+    <input
+      id="filter"
+      type="search"
+      placeholder="Search titles, tags, categories&hellip;"
+      autocomplete="off"
+    />
+    <p id="empty" class="muted" hidden>Nothing matches yet.</p>
+    <div id="categories"></div>
+
+    <script>
+      // No framework, no build step — this is the one script the public
+      // site ships, and it only ever filters data that's already rendered
+      // at build time (posts.json). See writing-app-plan.md's "public site"
+      // section and DECISIONS.md, Phase 4.
+      (async function () {
+        const categoriesEl = document.getElementById('categories');
+        const emptyEl = document.getElementById('empty');
+        const filterEl = document.getElementById('filter');
+
+        let posts = [];
+        try {
+          const res = await fetch('/posts.json');
+          if (!res.ok) throw new Error('posts.json request failed: ' + res.status);
+          posts = await res.json();
+        } catch (err) {
+          categoriesEl.textContent = "Couldn't load pieces (" + err.message + ').';
+          return;
+        }
+
+        function render(query) {
+          const q = query.trim().toLowerCase();
+          const matches = q
+            ? posts.filter((p) => {
+                const haystack = [p.title, p.category, ...(p.tags || [])].join(' ').toLowerCase();
+                return haystack.includes(q);
+              })
+            : posts;
+
+          categoriesEl.innerHTML = '';
+          emptyEl.hidden = matches.length > 0;
+
+          const byCategory = new Map();
+          for (const p of matches) {
+            const cat = p.category || 'Uncategorized';
+            if (!byCategory.has(cat)) byCategory.set(cat, []);
+            byCategory.get(cat).push(p);
+          }
+
+          for (const [category, items] of byCategory) {
+            const section = document.createElement('section');
+            const h2 = document.createElement('h2');
+            h2.textContent = category;
+            section.appendChild(h2);
+            const ul = document.createElement('ul');
+            for (const p of items) {
+              const li = document.createElement('li');
+              const a = document.createElement('a');
+              a.href = '/' + p.slug + '/';
+              a.textContent = p.title;
+              const date = document.createElement('span');
+              date.className = 'muted';
+              date.textContent = p.date ? ' — ' + new Date(p.date).toLocaleDateString() : '';
+              li.appendChild(a);
+              li.appendChild(date);
+              ul.appendChild(li);
+            }
+            section.appendChild(ul);
+            categoriesEl.appendChild(section);
+          }
+        }
+
+        filterEl.addEventListener('input', () => render(filterEl.value));
+        render('');
+      })();
+    </script>
   </body>
 </html>

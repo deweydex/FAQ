@@ -1,0 +1,77 @@
+// Runs after vite build + assemble-dist.mjs. Reads posts/*.md (committed to
+// this repo by the app's Publish action — see src/lib/pieces.js), renders
+// each to a standalone HTML page, and emits dist/posts.json for the public
+// site's realtime filter bar. Both renderers (this one and the editor) are
+// meant to agree on the markdown flavor — see writing-app-plan.md's
+// "round-trip fidelity" section and DECISIONS.md for where that's been
+// checked.
+import { mkdir, readdir, readFile, writeFile, cp } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { parseFrontmatter } from '../src/lib/frontmatter.js';
+import { createMarkdownRenderer, buildSeeAlsoLinks, renderPostPage, buildPostsIndex } from './renderMarkdown.mjs';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.join(root, '..');
+const postsDir = path.join(repoRoot, 'posts');
+const distDir = path.join(repoRoot, 'dist');
+
+async function loadPosts() {
+  if (!existsSync(postsDir)) return [];
+  const files = (await readdir(postsDir)).filter((f) => f.endsWith('.md'));
+  const posts = [];
+  for (const file of files) {
+    const raw = await readFile(path.join(postsDir, file), 'utf-8');
+    const { data, body } = parseFrontmatter(raw);
+    posts.push({
+      slug: data.slug || file.replace(/\.md$/, ''),
+      title: data.title || '(untitled)',
+      date: data.date || '',
+      tags: data.tags || [],
+      category: data.category || '',
+      prompt: data.prompt ?? null,
+      seeAlso: data.seeAlso || [],
+      body,
+    });
+  }
+  return posts;
+}
+
+async function main() {
+  const posts = await loadPosts();
+  console.log(`Rendering ${posts.length} published post(s)...`);
+
+  const publishedByPrompt = new Map();
+  for (const p of posts) {
+    if (p.prompt != null) publishedByPrompt.set(Number(p.prompt), { slug: p.slug, title: p.title });
+  }
+
+  const render = await createMarkdownRenderer();
+
+  // Self-host KaTeX's CSS + fonts rather than fetching from a CDN, same
+  // principle as the editor side (see Phase 2 DECISIONS.md).
+  const katexDir = path.join(repoRoot, 'node_modules', 'katex', 'dist');
+  await mkdir(path.join(distDir, 'assets', 'katex'), { recursive: true });
+  await cp(path.join(katexDir, 'katex.min.css'), path.join(distDir, 'assets', 'katex', 'katex.min.css'));
+  await cp(path.join(katexDir, 'fonts'), path.join(distDir, 'assets', 'katex', 'fonts'), { recursive: true });
+
+  for (const post of posts) {
+    const bodyHtml = render(post.body);
+    const seeAlsoLinks = buildSeeAlsoLinks(post.seeAlso, publishedByPrompt);
+    const html = renderPostPage({ ...post, seeAlsoLinks, bodyHtml });
+    const outDir = path.join(distDir, post.slug);
+    await mkdir(outDir, { recursive: true });
+    await writeFile(path.join(outDir, 'index.html'), html);
+  }
+
+  const index = posts.map((p) => ({
+    ...p,
+    seeAlsoLinks: buildSeeAlsoLinks(p.seeAlso, publishedByPrompt),
+  }));
+  await writeFile(path.join(distDir, 'posts.json'), JSON.stringify(buildPostsIndex(index), null, 2));
+
+  console.log(`Wrote ${posts.length} page(s) and posts.json.`);
+}
+
+await main();
