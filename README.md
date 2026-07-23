@@ -12,13 +12,14 @@ a plain textarea. See `writing-app-plan.md` for the full build order and
 
 ## One-time setup
 
-1. Create the two repos on GitHub: the public one this code lives in
-   (`writing-app` by default), and a **private** one for content
-   (`writing-content` by default). Names are configurable in step 3.
+1. This repo is repo 1 (public, serves Pages) — already created. Create
+   repo 2: a **private** repo for content, `writing-content` by default.
 2. Activate the pre-commit token guard: `git config core.hooksPath githooks`
 3. Edit `src/config.js` — set `GITHUB_OWNER` to your GitHub username, and
-   change `CONTENT_REPO` / `PUBLIC_REPO` if you named them differently.
-4. In the `writing-app` repo's GitHub settings → Pages, set Source to
+   change `CONTENT_REPO` / `PUBLIC_REPO` if you named either repo
+   differently (`PUBLIC_REPO` doesn't have to match this repo's actual
+   name — Vite's relative `base` means the build doesn't care).
+4. In this repo's GitHub settings → Pages, set Source to
    **GitHub Actions**.
 5. Create a fine-grained personal access token scoped to just the two repos
    above, with **Contents: Read and write** permission and nothing else.

@@ -91,3 +91,25 @@ server's handling of cross-origin requests, not the production build
 output, and the fix (`npm audit fix --force`) is a major Vite version bump
 that hasn't been tested against this project. Left as-is; noted here rather
 than silently accepted. Worth another look before Phase 2 if it still nags.
+
+**This repo (`deweydex/FAQ`) is repo 1 from the plan** — the public,
+Pages-serving repo — even though its name predates the two-repo split and
+doesn't match `writing-app`. A prior Phase 1 attempt (delivered separately,
+outside this repo's history) built exactly this scope against the same
+plan; rather than re-derive it, its commits were replayed onto this
+branch (`git cherry-pick`, preserving original authorship) so the checked-in
+history still reads as an incremental build log. Verified before continuing:
+`npm test` (25/25 passing), `npm run build` (emits `dist/index.html` +
+`dist/app/`), and a headless-browser check of the token-entry and home
+screens at 390px width — both render legibly, and a network failure
+(no live token in this environment) surfaces as a visible "Failed to fetch"
+banner rather than a blank screen, consistent with the plan's error-visibility
+requirement for the spreadsheet parser and worth holding to everywhere else,
+too. `writing-app-plan.md` is now checked into the repo root alongside
+`DECISIONS.md`, since both are referenced from `README.md` and should
+version with the code they govern.
+
+**Not yet verified — needs Josh, per the plan's exit test:** the actual
+create/edit/delete round trip against a real `writing-content` repo with a
+real token, on a phone. `src/config.js` still holds placeholder owner/repo
+names for exactly this reason.
