@@ -6,10 +6,12 @@ for the future public FAQ site (Phase 4), `/app` for the writing app itself.
 Pieces themselves live in the private `writing-content` repo, which this app
 talks to over the GitHub contents API.
 
-Phases 1–2 so far: token entry, list/create/edit/delete pieces, a live
-Milkdown editor (math + code blocks), duplicate draft, and local autosave.
-See `writing-app-plan.md` for the full build order and `DECISIONS.md` for
-choices made where the plan didn't specify one.
+Phases 1–3 so far: token entry, list/create/edit/delete pieces, a live
+Milkdown editor (math + code blocks), duplicate draft, local autosave, and
+timed writing sessions drawn from a prompt deck. See `writing-app-plan.md`
+for the full build order and `DECISIONS.md` for choices made where the plan
+didn't specify one — including the Phase 3 switch from `.xlsx` to `.csv`
+for the prompt deck.
 
 ## One-time setup
 
@@ -26,12 +28,16 @@ choices made where the plan didn't specify one.
    above, with **Contents: Read and write** permission and nothing else.
    Don't put it in any file — paste it into the running app's token screen.
 6. `npm install`
+7. For sessions (Phase 3): put `faq-chart.csv` in the content repo's root —
+   export the "FAQ Chart" sheet from Excel/Sheets/Numbers as CSV under that
+   name (see `src/config.js`'s `PROMPT_DECK_PATH`). Not `.xlsx` — see
+   `DECISIONS.md`.
 
 ## Day to day
 
 ```
 npm run dev       # local dev server
-npm test          # vitest — frontmatter, slug, pieces, autosave, GitHub API layer (mocked fetch)
+npm test          # vitest — frontmatter, slug, pieces, autosave, promptDeck, session, GitHub API layer (mocked fetch)
 npm run build      # production build into dist/ (app + placeholder site)
 ```
 
@@ -50,11 +56,16 @@ src/
     slug.js               filename slugs + collision handling
     pieces.js               piece-level ops (list/load/create/save/duplicate/delete)
     autosave.js               local-only draft safety net, keyed by piece path
+    promptDeck.js             faq-chart.csv fetch + parse (see DECISIONS.md, Phase 3)
+    session.js                prompt selection, answered-count, commit-message format
   components/
     TokenEntry.jsx
     Home.jsx
+    lazyImport.jsx           shared dynamic-import machinery
     LazyEditor.jsx           dynamic-imports Editor.jsx (see DECISIONS.md, Phase 2)
+    LazySession.jsx          dynamic-imports Session.jsx
     Editor.jsx
+    Session.jsx              prompt card, duration/timer, end-of-timer modal
     MilkdownEditor.jsx         Crepe wrapped for Preact — math + code blocks
   App.jsx                token gate + view switch (no router yet)
 site/

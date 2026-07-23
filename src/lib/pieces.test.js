@@ -5,7 +5,7 @@ vi.mock('./storage.js', () => ({
   setTokenExpiry: vi.fn(),
 }));
 
-import { duplicatePiece } from './pieces.js';
+import { duplicatePiece, createPiece } from './pieces.js';
 
 function jsonResponse(status, body) {
   return {
@@ -51,5 +51,31 @@ describe('duplicatePiece', () => {
 
     const createCall = global.fetch.mock.calls[1];
     expect(createCall[0]).toContain(encodeURIComponent('content/on-curves-2.md'));
+  });
+});
+
+describe('createPiece', () => {
+  it('records promptNumber in frontmatter and uses the session commit message', async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, [])) // listDir
+      .mockResolvedValueOnce(jsonResponse(201, { content: { sha: 'new-sha' } })); // createFile
+
+    const piece = await createPiece('On grading curves', { promptNumber: 24 });
+
+    expect(piece.data.prompt).toBe(24);
+    const createCall = global.fetch.mock.calls[1];
+    const body = JSON.parse(createCall[1].body);
+    expect(body.message).toBe('draft: On grading curves (session, prompt #24)');
+  });
+
+  it('omits prompt entirely when not started from one', async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, []))
+      .mockResolvedValueOnce(jsonResponse(201, { content: { sha: 'new-sha' } }));
+
+    const piece = await createPiece('Just an idea');
+    expect(piece.data.prompt).toBeUndefined();
   });
 });

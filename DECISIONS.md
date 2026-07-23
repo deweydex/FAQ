@@ -211,3 +211,90 @@ the intended lever for that, not a workaround.
 **Publish is still just a status flip, no public-repo write** — that
 pipeline is Phase 4's scope per the plan's build order; Phase 2 only adds
 Duplicate draft and the editor itself to the plan's screen-3 action list.
+
+## Phase 3
+
+**The prompt deck moved from `.xlsx` to `.csv` — Josh's explicit call, not a
+gap-filling default.** The plan names `.xlsx` + SheetJS specifically; this
+overrides it deliberately, after I flagged mid-build that the `xlsx` npm
+package carries prototype-pollution/ReDoS advisories with no fix on the
+registry (SheetJS's own fix requires installing from their CDN, which this
+project avoids on principle). CSV also drops a real dependency entirely,
+parses with ~60 lines of hand-rolled code instead of a library, and — the
+argument that actually tipped it — is legible in a git diff, where the
+`.xlsx` binary blob wasn't. Consequences worth being plain about, since
+they land on Josh, not the app:
+
+- Saving as CSV from Excel/Sheets/Numbers is an explicit export step now,
+  not "just save," each time the deck changes.
+- CSV has no multi-sheet concept, so **"How to Use This" no longer travels
+  in the same file** — the "skip that sheet by name" requirement from the
+  original task brief is now moot, since there's only one sheet's worth of
+  data to begin with. That content needs a new home (its own file, or
+  folded into a README) — not something the app itself touches.
+- `config.js`'s `PROMPT_DECK_PATH` now points at `faq-chart.csv`.
+
+**Hand-rolled CSV parser** (`src/lib/promptDeck.js`), not a library — same
+call as the frontmatter parser in Phase 1: a small, fixed, well-understood
+shape (RFC 4180 quoting: comma-separated, double-quote quoted fields, `""`
+escapes a literal quote, quoted fields may contain commas/newlines) doesn't
+need a general-purpose dependency. Validated against both hand-built edge
+cases (embedded quotes, multi-value cells, embedded newlines) and the real
+128-row file (converted to CSV once, locally, purely to check the parser —
+never committed here, since it's Josh's private content).
+
+**`getFileBase64` (added to `github.js` for the `.xlsx` attempt) was removed**
+once CSV made it dead code — CSV is plain UTF-8 text, so the existing
+`getFile` (which already decodes base64 to text) is all `fetchPromptDeck`
+needs. No reason to carry an unused binary-fetch path.
+
+**Column-name validation stayed** even though the format changed: `parsePromptDeck`
+still checks all seven expected headers are present before mapping rows,
+throwing a `PromptDeckError` (not returning an empty deck) if any are
+missing — the task's "visible error state, never a blank prompt deck"
+requirement doesn't depend on which file format got us there.
+
+**Answered/unanswered is derived, not tracked separately.** `session.js`'s
+`computeAnsweredNumbers` reads the `prompt` field already present on
+existing pieces (via `listPieces()`) rather than maintaining a second,
+local record of which prompts have been written about. Two sources of
+truth for the same fact would drift; git already has the one that matters.
+
+**The modal's four end-of-timer actions map to distinct, small handlers**
+(`handleModalSaveDraft`/`Publish`/`Continue`/`NewPrompt`) rather than one
+parameterized function, since they genuinely diverge: Continue doesn't
+save at all (just extends the clock on the same piece); Save draft and
+Publish save and return to the picking screen for the user to deal
+manually; New prompt saves *and* immediately deals and starts writing the
+next one, skipping the picking screen — the plan's wording ("deals fresh
+within the same session") reads as continuing the flow, not pausing it.
+`beginWriting()` is the shared piece between New Prompt and the initial
+Write This, since both do the same create-piece-and-start-the-clock work.
+
+**Grace-period timeout reads through refs (`bodyRef`, `handleModalSaveDraftRef`),
+not closure.** Same class of bug as Phase 2's periodic auto-commit interval:
+the `setTimeout` scheduled when the modal appears would otherwise capture
+whatever `body` was at that instant, and silently ignore anything typed
+during the grace period itself. Fixed the same way — indirect through a
+ref that's reassigned every render, so the eventual firing reads the
+latest values, not the ones from when the timer was scheduled.
+
+**Session pieces get the local-autosave tier (continuous `localStorage`
+save while writing) but not the periodic auto-commit-to-GitHub tier** that
+`Editor.jsx` has. A session already has its own hard checkpoint — the
+timer expiring — which is exactly when a commit happens; adding a second,
+independent 2.5-minute commit timer on top would just be two clocks
+doing overlapping work. The local safety net (closing the tab mid-sentence
+loses nothing) is still worth keeping regardless.
+
+**Verified via headless Chromium** (mocked GitHub API responses): dealing a
+prompt, showing see-also chips and connection text, category filtering,
+starting to write (creates the piece, starts the clock), typing, and
+saving all work without errors, at 390px width. **Not exercised
+automatically**: a real 20-plus-minute countdown reaching zero, the
+end-of-timer modal's four branches, and the grace-period autosave actually
+firing — scripting a real-time wait that long wasn't worth it against the
+logic already covered by `session.js`'s unit tests and the ref-based
+stale-closure fix above. This is exactly the plan's own Phase 3 exit test
+("a full 20-minute session ends with a draft saved even when you ignore
+the modal") and needs Josh's phone, same as Phases 1–2.

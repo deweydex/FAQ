@@ -161,7 +161,7 @@ button + button {
   border-bottom: 1px solid var(--line);
 }
 
-.piece-list button.piece-row {
+.piece-list .piece-row {
   width: 100%;
   text-align: left;
   background: none;
