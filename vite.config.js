@@ -12,4 +12,10 @@ export default defineConfig({
     outDir: 'dist/app',
     emptyOutDir: true,
   },
+  test: {
+    // tests/e2e/ is Playwright's suite (playwright.config.js), which vitest
+    // would otherwise also try to collect — the two runners' `test()`
+    // globals conflict if both look at the same files.
+    exclude: ['**/node_modules/**', '**/dist/**', '**/.git/**', 'tests/e2e/**'],
+  },
 });
