@@ -105,13 +105,31 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
   }
 
   const tags = textToTags(tagsText);
+  // Escape sets addingTag false, which unmounts the tag <input> — removing a
+  // focused element fires a native blur first, which would otherwise still
+  // invoke this same (now-stale) addTag closure and commit the just-
+  // cancelled text. This ref is stable across renders, so setting it here
+  // is visible to that stale closure when the blur fires a moment later.
+  const cancelingTagRef = useRef(false);
 
   function addTag() {
+    if (cancelingTagRef.current) {
+      cancelingTagRef.current = false;
+      setNewTag('');
+      setAddingTag(false);
+      return;
+    }
     const t = newTag.trim();
     if (t && !tags.includes(t)) {
       setTagsText(tagsToText([...tags, t]));
       markDirty();
     }
+    setNewTag('');
+    setAddingTag(false);
+  }
+
+  function cancelAddTag() {
+    cancelingTagRef.current = true;
     setNewTag('');
     setAddingTag(false);
   }
@@ -428,8 +446,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
                   addTag();
                 }
                 if (e.key === 'Escape') {
-                  setAddingTag(false);
-                  setNewTag('');
+                  cancelAddTag();
                 }
               }}
               onBlur={addTag}

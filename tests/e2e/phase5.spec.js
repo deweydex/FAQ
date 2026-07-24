@@ -105,3 +105,34 @@ test.describe('Writing-syntax help and piece history', () => {
     await expect(page.getByText('No commits yet.')).toBeVisible();
   });
 });
+
+test.describe('Tag chip editor', () => {
+  test('Enter commits a tag chip; Escape cancels without adding one', async ({ page }) => {
+    const untagged = {
+      content: `---\ntitle: Untagged draft\nstatus: draft\ntags: []\ncreated: 2026-01-03T00:00:00Z\nupdated: 2026-01-03T00:00:00Z\n---\nBody.\n`,
+      sha: 'sha-untagged',
+    };
+    installGithubMock(page, { contentRepo: { 'content/untagged.md': untagged } });
+    await seedToken(page);
+
+    await page.click('.piece-row');
+    await expect(page.locator('.milkdown-editor [contenteditable="true"]').first()).toBeVisible({ timeout: 10000 });
+
+    // Cancelling must not leave the text committed as a chip — removing the
+    // tag <input> (on Escape) fires a native blur, which used to still run
+    // the stale add-on-blur handler and commit the cancelled text anyway.
+    await page.click('.tag-add-pill');
+    await page.fill('.tag-input', 'should-not-be-added');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.tag-chip')).toHaveCount(0);
+
+    await page.click('.tag-add-pill');
+    await page.fill('.tag-input', 'grading');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.tag-chip')).toHaveCount(1);
+    await expect(page.locator('.tag-chip')).toContainText('grading');
+
+    await page.locator('.tag-remove').click();
+    await expect(page.locator('.tag-chip')).toHaveCount(0);
+  });
+});

@@ -658,3 +658,19 @@ test:** "dark mode + serif on the phone reads well enough to proofread
 on." Nothing here substitutes for that. The Phase 4 manual exit test
 (publish/unpublish live within two minutes) is also still outstanding —
 see `EXIT_TESTS.md`.
+
+**Bug found and fixed in a post-build sweep: Escape while adding a tag
+committed it anyway, instead of cancelling.** `Editor.jsx`'s tag input is
+conditionally rendered (`addingTag ? <input> : <button>`), and its `onBlur`
+commits whatever was typed — needed so tapping away from the field still
+saves a tag, the normal mobile pattern. Escape set `addingTag` to `false`
+to dismiss the field, which unmounts the `<input>`; removing a focused
+element fires a native `blur` first, which still ran the same commit
+handler — with a closure captured *before* Escape's state update, so it
+saw the pre-cancel text and added it anyway. Confirmed with a failing
+Playwright test before touching the fix (`tests/e2e/phase5.spec.js`'s "Tag
+chip editor" case), then fixed with a ref flag (`cancelingTagRef`) set
+synchronously in the Escape handler — refs keep the same identity across
+renders, so the stale blur-time closure still sees the flag and skips the
+commit. Found via a deliberate sweep of the Phase 5 diff, not reported by
+Josh.
