@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { createMarkdownRenderer, buildSeeAlsoLinks, buildPostsIndex, renderPostPage } from './renderMarkdown.mjs';
 
@@ -94,5 +97,40 @@ describe('renderPostPage', () => {
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('A &amp; B');
+  });
+
+  // GitHub Pages project sites (deweydex.github.io/FAQ/) serve under a
+  // repo-name subpath, not the domain root — a domain-root-absolute
+  // reference like href="/post.css" resolves to deweydex.github.io/post.css
+  // and 404s. Every post page lives one directory deep (/<slug>/), so its
+  // references must be relative ("../post.css"), never root-absolute. This
+  // regression-tests a real bug found by checking the live deployed site,
+  // not by local dev/E2E serving (which serves dist/ at localhost's own
+  // root, masking exactly this class of bug) — see DECISIONS.md.
+  it('never references site assets or links with a domain-root-absolute path', () => {
+    const html = renderPostPage({
+      title: 'A piece',
+      date: '2026-01-01T00:00:00Z',
+      category: 'Cat',
+      tags: ['a'],
+      seeAlsoLinks: [{ number: 1, slug: 'other-piece', title: 'Other' }],
+      bodyHtml: '<p>body</p>',
+    });
+    expect(html).not.toMatch(/(?:href|src)="\/(?!\/)/);
+    expect(html).toContain('href="../"');
+    expect(html).toContain('src="../theme.js"');
+    expect(html).toContain('href="../post.css"');
+    expect(html).toContain('href="../assets/katex/katex.min.css"');
+    expect(html).toContain('href="../other-piece/"');
+  });
+});
+
+describe('site/index.html', () => {
+  it('never references its own assets or posts.json with a domain-root-absolute path', () => {
+    const root = path.dirname(fileURLToPath(import.meta.url));
+    const html = readFileSync(path.join(root, '..', 'site', 'index.html'), 'utf-8');
+    expect(html).not.toMatch(/(?:href|src)="\/(?!\/)/);
+    expect(html).not.toMatch(/fetch\('\/(?!\/)/);
+    expect(html).toContain("fetch('./posts.json')");
   });
 });

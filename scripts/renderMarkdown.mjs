@@ -70,12 +70,12 @@ export function renderPostPage({ title, date, category, tags, seeAlsoLinks, body
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${escapeHtml(title)}</title>
-    <script src="/theme.js"></script>
-    <link rel="stylesheet" href="/assets/katex/katex.min.css" />
-    <link rel="stylesheet" href="/post.css" />
+    <script src="../theme.js"></script>
+    <link rel="stylesheet" href="../assets/katex/katex.min.css" />
+    <link rel="stylesheet" href="../post.css" />
   </head>
   <body>
-    <p><a href="/">&larr; All pieces</a></p>
+    <p><a href="../">&larr; All pieces</a></p>
     <article>
       <p class="meta">
         ${dateLabel}${category ? ` &middot; ${escapeHtml(category)}` : ''}
@@ -90,7 +90,7 @@ export function renderPostPage({ title, date, category, tags, seeAlsoLinks, body
       ${
         seeAlsoLinks && seeAlsoLinks.length
           ? `<p class="see-also">See also: ${seeAlsoLinks
-              .map((l) => `<a href="/${l.slug}/">${escapeHtml(l.title)}</a>`)
+              .map((l) => `<a href="../${l.slug}/">${escapeHtml(l.title)}</a>`)
               .join(', ')}</p>`
           : ''
       }

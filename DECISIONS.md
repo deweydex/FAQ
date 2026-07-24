@@ -674,3 +674,59 @@ synchronously in the Escape handler — refs keep the same identity across
 renders, so the stale blur-time closure still sees the flag and skips the
 commit. Found via a deliberate sweep of the Phase 5 diff, not reported by
 Josh.
+
+## Bug: the public site was completely broken on the real deployed URL
+
+Josh checked the live site (`deweydex.github.io/FAQ/`) and got "Couldn't
+load pieces (posts.json request failed: 404)." — the page underneath was
+also unstyled, meaning `post.css` had 404'd too.
+
+**Root cause**: `deweydex.github.io/FAQ/` is a GitHub Pages *project*
+site, served under a `/FAQ/` subpath, not the domain root. Every
+public-site reference — `site/index.html`'s `<script src="/theme.js">`,
+`<link href="/post.css">`, `fetch('/posts.json')`, its per-post
+`a.href = '/' + slug + '/'`, and `renderMarkdown.mjs`'s `renderPostPage()`
+template (`/theme.js`, `/assets/katex/katex.min.css`, `/post.css`,
+`href="/"`, see-also links) — used a domain-root-absolute path. Those
+resolve to `deweydex.github.io/post.css`, not
+`deweydex.github.io/FAQ/post.css`. This predates Phase 5: Phase 4 already
+shipped `/post.css`/`/posts.json`/`href="/"` this way; Phase 5 just
+extended the same (broken) pattern to `/theme.js`. It went undetected
+through every phase's E2E suite and every earlier "verified: 200, not 404"
+build check in this file, because `scripts/serve-dist.mjs` (used by both
+local dev checks and the Playwright `webServer`) serves `dist/` at
+`localhost`'s own root — so root-absolute paths resolve correctly there
+and only break once actually deployed under a repo-name subpath. Confirmed
+via the GitHub Actions API that the deploy itself had succeeded (so this
+wasn't a broken build or a stale deploy) before concluding it was a path
+bug, not a pipeline bug.
+
+**Fix**: every public-site reference is now relative instead of
+domain-root-absolute — `./post.css`/`./theme.js`/`./posts.json`/bare
+`slug + '/'` from `site/index.html` (site root, depth 0), and
+`../post.css`/`../theme.js`/`../assets/katex/katex.min.css`/`../`/`../slug/`
+from `renderPostPage()`'s template (every post page lives exactly one
+directory deep, `/<slug>/index.html`, a fixed depth — no need for a
+general-purpose relative-depth calculator). This is the same principle
+the app side already used (Vite's `base: './'`, chosen in Phase 1
+specifically so the build wouldn't need to know its own deployed subpath)
+extended to the hand-written public site, which had never gotten the same
+treatment. `site/post.css`'s own font `@import`s were already relative
+and unaffected — CSS `@import` resolves against the *stylesheet's* own
+URL, which never changes regardless of which page links to it, so that
+part was fine without changes.
+
+**Verified properly this time**: added a regression test
+(`scripts/renderMarkdown.test.js`) asserting the generated post-page HTML
+and `site/index.html`'s raw source contain no `href="/`/`src="/`/`fetch('/`
+pattern — cheap, catches this whole bug class without needing a
+subpath-aware test server. Then, since that class of bug is specifically
+invisible to root-served local checks, verified by actually reproducing
+GitHub Pages' subpath behavior: built `dist/`, copied it into a directory
+literally named `FAQ/`, served *that* with a plain static server, and
+curled every reference (`/FAQ/`, `/FAQ/post.css`, `/FAQ/theme.js`,
+`/FAQ/posts.json`, `/FAQ/<slug>/`, and the post page's own `../post.css`/
+`../assets/katex/katex.min.css` resolving correctly from one level deep)
+— all 200s. Not the same as an actual GitHub Pages deploy, but a much
+closer approximation than root-serving, and it's what actually caught this
+the second time.
