@@ -10,12 +10,35 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { parseFrontmatter } from '../src/lib/frontmatter.js';
-import { createMarkdownRenderer, buildSeeAlsoLinks, renderPostPage, buildPostsIndex } from './renderMarkdown.mjs';
+import { createMarkdownRenderer, buildSeeAlsoLinks, renderPostPage, renderContentPage, buildPostsIndex } from './renderMarkdown.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(root, '..');
 const postsDir = path.join(repoRoot, 'posts');
 const distDir = path.join(repoRoot, 'dist');
+const siteContentDir = path.join(repoRoot, 'site-content');
+
+// Free-markdown site prose Josh edits from the app's Settings screen (see
+// src/lib/siteContent.js) — both optional, so a repo without either yet
+// just renders without an intro block / without a /contact/ page, rather
+// than failing the build.
+async function renderSiteContent(render) {
+  const homeIntroPath = path.join(siteContentDir, 'home-intro.md');
+  if (existsSync(homeIntroPath)) {
+    const intro = await readFile(homeIntroPath, 'utf-8');
+    const indexPath = path.join(distDir, 'index.html');
+    const html = await readFile(indexPath, 'utf-8');
+    await writeFile(indexPath, html.replace('<!-- HOME_INTRO -->', `<div id="intro">${render(intro)}</div>`));
+  }
+
+  const contactPath = path.join(siteContentDir, 'contact.md');
+  if (existsSync(contactPath)) {
+    const contact = await readFile(contactPath, 'utf-8');
+    const outDir = path.join(distDir, 'contact');
+    await mkdir(outDir, { recursive: true });
+    await writeFile(path.join(outDir, 'index.html'), renderContentPage({ title: 'Contact', bodyHtml: render(contact) }));
+  }
+}
 
 // Same self-hosted-fonts principle as KaTeX below, for the body fonts
 // site/post.css imports (see DECISIONS.md, Phase 5). Only the weight CSS
@@ -103,6 +126,8 @@ async function main() {
     seeAlsoLinks: buildSeeAlsoLinks(p.seeAlso, publishedByPrompt),
   }));
   await writeFile(path.join(distDir, 'posts.json'), JSON.stringify(buildPostsIndex(index), null, 2));
+
+  await renderSiteContent(render);
 
   console.log(`Wrote ${posts.length} page(s) and posts.json.`);
 }

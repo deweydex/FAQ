@@ -68,13 +68,19 @@ trust.
   light/dark), font (serif/sans/mono), text size, line width, link color,
   and a spellcheck toggle — applied live via CSS custom properties, and
   shared with the public site (same origin, same `localStorage` key; see
-  `DECISIONS.md`).
+  `DECISIONS.md`). "Edit site content" opens a small screen for the
+  public site's home-page intro and contact page — free markdown, saved
+  straight to the public repo.
 - **Public site** (no login, no app code) — a dated FAQ: pieces grouped by
   category, a realtime search/filter bar, see-also links between published
-  pieces. Pre-rendered at build time (markdown-it + KaTeX + Shiki), so it
-  ships almost no JavaScript of its own — `theme.js` (a small, synchronous,
-  unbundled script) is the one exception, applying the same theme/font/
-  size/width/link-color settings the app uses before first paint.
+  pieces. A persistent "Josh's FAQ" link (upper left, every page) always
+  goes home. An optional free-markdown intro renders at the top of the
+  index, and an optional `/contact/` page, both edited from the app's
+  Settings screen — see `site-content/` below. Pre-rendered at build time
+  (markdown-it + KaTeX + Shiki), so it ships almost no JavaScript of its
+  own — `theme.js` (a small, synchronous, unbundled script) is the one
+  exception, applying the same theme/font/size/width/link-color settings
+  the app uses before first paint.
 
 ## Data model
 
@@ -197,6 +203,7 @@ src/
     session.js                prompt selection, answered-count, commit-message format
     theme.js                  settings persistence + application (theme/font/size/width/link-color)
     search.js                  pure helpers behind Home's Fuse.js search + status filter
+    siteContent.js             get/save the public site's home-intro.md and contact.md
   components/
     TokenEntry.jsx
     Home.jsx                search + draft/published filter over the piece list
@@ -204,21 +211,24 @@ src/
     lazyImport.jsx           shared dynamic-import machinery
     LazyEditor.jsx           dynamic-imports Editor.jsx (Milkdown is real weight — see DECISIONS.md)
     LazySession.jsx          dynamic-imports Session.jsx (same reason)
+    LazySiteContent.jsx        dynamic-imports SiteContent.jsx (same reason)
     Editor.jsx               save/duplicate/publish/delete/history
     Session.jsx              prompt card, duration/timer, end-of-timer modal
+    SiteContent.jsx            edits site-content/home-intro.md and contact.md
     MilkdownEditor.jsx         Crepe wrapped for Preact — math + code blocks, spellcheck passthrough
     SyntaxHelp.jsx             the "(i)" markdown/math/code syntax reference panel
     PieceHistory.jsx           per-piece commit history, reads github.js's listCommits
   App.jsx                token gate + view switch (no router yet)
 posts/                  published pieces' markdown — written by Publish, read by render-posts.mjs
+site-content/           optional free-markdown home-intro.md / contact.md, edited from Settings
 site/
-  index.html              the public dated-FAQ index: fetches /posts.json, realtime filter, no framework
+  index.html              the public dated-FAQ index: fetches ./posts.json, realtime filter, no framework
   post.css                shared stylesheet (same CSS variable names as app.css) for the index and every post page
   theme.js                 site's own copy of src/lib/theme.js's logic — plain script, no bundler
 scripts/
   assemble-dist.mjs        copies site/ into dist/ after the Vite build
-  renderMarkdown.mjs         markdown-it + KaTeX + Shiki + task-lists, see-also resolution (testable, pure)
-  render-posts.mjs           reads posts/*.md, writes dist/<slug>/index.html + dist/posts.json + self-hosted fonts
+  renderMarkdown.mjs         markdown-it + KaTeX + Shiki + task-lists, see-also resolution, site nav (testable, pure)
+  render-posts.mjs           reads posts/*.md + site-content/*.md, writes dist/<slug>/index.html + dist/contact/index.html + dist/posts.json + self-hosted fonts
   serve-dist.mjs             minimal static server, used by the E2E suite (and handy for a manual local check)
 tests/
   e2e/
@@ -226,7 +236,7 @@ tests/
     home-and-editor.spec.js  Phase 1-2 golden path
     session.spec.js          Phase 3 golden path
     publish.spec.js          Phase 4 golden path
-    settings.spec.js         Settings screen (reference/diagnostic half)
+    settings.spec.js         Settings screen (reference/diagnostic half) + site content editing
     phase5.spec.js           theming, search/filter, syntax help, piece history, spellcheck
 githooks/
   pre-commit               blocks commits containing a GitHub-token-shaped string

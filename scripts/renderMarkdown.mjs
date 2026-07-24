@@ -12,6 +12,16 @@ import { createHighlighter } from 'shiki';
 const SHIKI_THEME = 'github-light';
 const SHIKI_LANGS = ['javascript', 'typescript', 'python', 'bash', 'json', 'html', 'css', 'markdown', 'jsx', 'tsx'];
 
+// The persistent "always get home easily" link Josh asked for, upper-left
+// on every page. A plain constant, not configurable from site-content —
+// it's the site's own identity, not editable prose.
+const SITE_NAME = "Josh's FAQ";
+
+/** @param {string} relativeRoot '' for the index itself, '../' for anything one directory deep. */
+export function siteNav(relativeRoot) {
+  return `<header class="site-nav"><a href="${relativeRoot || './'}">${SITE_NAME}</a></header>`;
+}
+
 /**
  * Creates a renderer with its Shiki highlighter already loaded (Shiki's
  * highlighter creation is async; codeToHtml itself is synchronous once the
@@ -75,7 +85,7 @@ export function renderPostPage({ title, date, category, tags, seeAlsoLinks, body
     <link rel="stylesheet" href="../post.css" />
   </head>
   <body>
-    <p><a href="../">&larr; All pieces</a></p>
+    ${siteNav('../')}
     <article>
       <p class="meta">
         ${dateLabel}${category ? ` &middot; ${escapeHtml(category)}` : ''}
@@ -94,6 +104,31 @@ export function renderPostPage({ title, date, category, tags, seeAlsoLinks, body
               .join(', ')}</p>`
           : ''
       }
+    </article>
+  </body>
+</html>
+`;
+}
+
+/** Renders a simple standalone page (currently just /contact/) — same head
+ * boilerplate as a post page (theme, KaTeX, post.css) minus the post-
+ * specific meta/tags/see-also, since it's free markdown, not a piece. */
+export function renderContentPage({ title, bodyHtml }) {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${escapeHtml(title)}</title>
+    <script src="../theme.js"></script>
+    <link rel="stylesheet" href="../assets/katex/katex.min.css" />
+    <link rel="stylesheet" href="../post.css" />
+  </head>
+  <body>
+    ${siteNav('../')}
+    <article>
+      <h1>${escapeHtml(title)}</h1>
+      ${bodyHtml}
     </article>
   </body>
 </html>
