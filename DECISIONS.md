@@ -796,3 +796,54 @@ access to by default — needs Josh's explicit go-ahead to add that repo to
 scope before touching it, and the plan is to keep the old CSV in place as
 a non-destructive backup rather than deleting it once the JSONL version
 is confirmed to have the same row count and content.
+
+## In-app prompt add/edit, and tag autocomplete
+
+Requested directly, building on the JSONL move above. Session's picking
+screen gets a "None of these — new prompt" button next to Write this/Next,
+and an "Edit this prompt" button on the currently dealt prompt's card —
+both open the same small form (category, question, tags), backed by
+`promptDeck.js`'s new `addPrompt`/`updatePrompt`. Saving an add hands the
+new prompt back as the current one, exactly as if it had been dealt
+normally — "Write this" afterward is the ordinary flow, per Josh's own
+description, not a special case. The category field has a `<datalist>`
+of existing categories (free text still works — it's a suggestion list,
+not a closed enum), so "dictionary-like" doesn't mean rigid.
+
+**Numbering is never guessed by the caller.** `addPrompt` reads the deck
+fresh (not from possibly-stale local React state) and assigns
+current-max + 1 — so if the deck changed elsewhere since this screen
+loaded, the new prompt still gets a genuinely unused number, not a
+collision. Local `deck`/`prompt` state is then updated from the
+authoritative response, not recomputed locally.
+
+**Tag autocomplete (Editor.jsx)** uses the same native `<datalist>`
+technique — no new dependency. On mount, a non-critical `listPieces()`
+call collects every tag already used anywhere, offered as suggestions on
+the tag-add input, filtered to exclude tags already on the current piece.
+Purely a suggestion, not a closed vocabulary — typing anything new still
+works exactly as before.
+
+**Found two real E2E-test bugs while verifying this, not app bugs:**
+(1) `expect(locator('h2'))` assertions right after saving the prompt
+form matched *two* h2 elements — the form's own "New prompt"/"Edit
+prompt" heading, momentarily alongside the prompt card's — because a
+strict-mode-violation on a multi-element locator isn't retried the way a
+"wrong text" assertion is; confirmed the app itself was correct (via
+manual console/network-logged debugging showing the form closes and the
+deck updates with no error) before concluding it was the test, not the
+code, and fixed by waiting for the form to close first. (2) The edit-
+prompt test asserted a fixed "other prompt is untouched" text that
+assumed which of the two prompts `pickPrompt`'s randomness had dealt —
+true only half the time. Fixed by capturing the dealt prompt's actual
+text and deriving the untouched one from it, and confirmed stable across
+24 repeated runs (both random outcomes) rather than trusting one green
+run.
+
+**Verified**: `promptDeck.test.js`'s existing `addPrompt`/`updatePrompt`
+coverage from the JSONL move above. New E2E cases in
+`tests/e2e/session.spec.js` ("none of these" adds and deals a new prompt
+with a correctly-computed number; editing rewrites in place, leaving the
+other prompt untouched) and `tests/e2e/phase5.spec.js` (tag suggestions
+include tags used elsewhere, excluding ones already on the current
+piece).

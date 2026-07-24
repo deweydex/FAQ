@@ -135,4 +135,34 @@ test.describe('Tag chip editor', () => {
     await page.locator('.tag-remove').click();
     await expect(page.locator('.tag-chip')).toHaveCount(0);
   });
+
+  test('suggests tags already used elsewhere, excluding ones already on this piece', async ({ page }) => {
+    const untagged = {
+      content: `---\ntitle: Untagged draft\nstatus: draft\ntags: []\ncreated: 2026-01-03T00:00:00Z\nupdated: 2026-01-03T00:00:00Z\n---\nBody.\n`,
+      sha: 'sha-untagged',
+    };
+    installGithubMock(page, {
+      contentRepo: {
+        'content/draft.md': DRAFT, // tags: grading, fairness
+        'content/untagged.md': untagged,
+      },
+    });
+    await seedToken(page);
+
+    // The untagged piece should be offered every tag used elsewhere.
+    await page.locator('.piece-row', { hasText: 'Untagged draft' }).click();
+    await expect(page.locator('.milkdown-editor [contenteditable="true"]').first()).toBeVisible({ timeout: 10000 });
+    const untaggedOptions = await page
+      .locator('#edit-tags-suggestions option')
+      .evaluateAll((els) => els.map((e) => e.value).sort());
+    expect(untaggedOptions).toEqual(['fairness', 'grading']);
+
+    await page.click('button:has-text("← Back")');
+
+    // The piece that already has both tags has nothing left to suggest.
+    await page.locator('.piece-row', { hasText: "On why I don't grade on a curve" }).click();
+    await expect(page.locator('.milkdown-editor [contenteditable="true"]').first()).toBeVisible({ timeout: 10000 });
+    const draftOptions = await page.locator('#edit-tags-suggestions option').count();
+    expect(draftOptions).toBe(0);
+  });
 });

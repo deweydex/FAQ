@@ -50,8 +50,13 @@ trust.
   panel (headings, bold/italic, code, inline/display math, task lists,
   tables, links). Autosaves locally every couple of seconds and commits to
   GitHub on explicit save and on a quiet interval if the buffer is dirty.
+  The tag-add input suggests tags already used elsewhere (a native
+  `<datalist>`, no dependency) — a suggestion, not a closed vocabulary.
 - **Session** — deals a prompt from the deck (optionally filtered by
-  category), with see-also chips linking related prompts. Pick a duration
+  category), with see-also chips linking related prompts. "None of these —
+  new prompt" and "Edit this prompt" write straight to the deck (see
+  `src/lib/promptDeck.js`) and hand the result back as the current prompt,
+  so writing continues exactly as normal afterward. Pick a duration
   (20/30/45/60 or custom), write against a countdown, and at zero a modal
   offers Save draft / Publish / Continue / New prompt — or, if ignored,
   autosaves a draft on its own after a grace period. The timer is never a

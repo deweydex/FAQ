@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { loadPiece, savePiece, deletePiece, duplicatePiece } from '../lib/pieces.js';
+import { loadPiece, savePiece, deletePiece, duplicatePiece, listPieces } from '../lib/pieces.js';
 import { publishPiece, unpublishPiece } from '../lib/publish.js';
 import { parseFrontmatter } from '../lib/frontmatter.js';
 import { saveLocalDraft, loadLocalDraft, clearLocalDraft } from '../lib/autosave.js';
@@ -39,6 +39,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
   const [body, setBody] = useState(initialPiece?.body || '');
   const [addingTag, setAddingTag] = useState(false);
   const [newTag, setNewTag] = useState('');
+  const [knownTags, setKnownTags] = useState([]); // every tag already used elsewhere, for autocomplete
 
   const [conflict, setConflict] = useState(null); // { data, body, sha } of remote copy
   const [localDraft, setLocalDraft] = useState(null); // newer localStorage copy, offered as a restore
@@ -88,6 +89,19 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
       }
     })();
   }, [path]);
+
+  // Populates the tag-add input's autocomplete list — non-critical, so a
+  // failure here just leaves suggestions empty rather than blocking the
+  // editor (same pattern as Session.jsx's answered-count fetch).
+  useEffect(() => {
+    listPieces()
+      .then((pieces) => {
+        const tags = new Set();
+        for (const p of pieces) for (const t of p.tags || []) tags.add(t);
+        setKnownTags([...tags].sort());
+      })
+      .catch(() => {});
+  }, []);
 
   function checkForNewerLocalDraft(piecePath, remoteData) {
     const draft = loadLocalDraft(piecePath);
@@ -438,6 +452,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
               class="tag-input"
               autoFocus
               placeholder="Tag"
+              list="edit-tags-suggestions"
               value={newTag}
               onInput={(e) => setNewTag(e.currentTarget.value)}
               onKeyDown={(e) => {
@@ -457,6 +472,13 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
             </button>
           )}
         </div>
+        <datalist id="edit-tags-suggestions">
+          {knownTags
+            .filter((t) => !tags.includes(t))
+            .map((t) => (
+              <option key={t} value={t} />
+            ))}
+        </datalist>
 
         <hr class="piece-divider" />
 
