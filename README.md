@@ -20,7 +20,7 @@ account.**
   here too, in `posts/`, committed by the app's Publish action.
 - **`writing-content` (private)** holds everything that isn't meant to be
   public: every piece as a markdown file with YAML frontmatter, and
-  `faq-chart.csv`, the prompt deck sessions draw from.
+  `faq-chart.jsonl`, the prompt deck sessions draw from.
 
 **No backend.** The app is a static single-page app (Preact) that talks
 directly to the GitHub REST contents API from the browser, using a
@@ -79,7 +79,7 @@ Each piece is one markdown file in the content repo's `content/`:
 ---
 title: "On why I don't grade on a curve"
 status: draft # draft | published
-prompt: 24 # row # in faq-chart.csv, if started from a session
+prompt: 24 # a prompt's "number" field in faq-chart.jsonl, if started from a session
 tags: [grading curve, fairness]
 created: 2026-07-23T10:14:00Z
 updated: 2026-07-23T10:52:00Z
@@ -131,10 +131,11 @@ Unpublish deletes the public copy and flips status back to draft;
    `writing-content`. Don't put it in any file — paste it into the running
    app's token screen.
 6. `npm install`
-7. For sessions: put `faq-chart.csv` in the content repo's root — export
-   the "FAQ Chart" sheet from Excel/Sheets/Numbers as CSV under that name
-   (see `src/config.js`'s `PROMPT_DECK_PATH`). Not `.xlsx` — see
-   `DECISIONS.md`.
+7. For sessions: put `faq-chart.jsonl` in the content repo's root — one
+   JSON object per line, one line per prompt (see `src/lib/promptDeck.js`
+   for the exact shape). New prompts can also be added from the Session
+   screen itself, so this file only needs to exist, even empty of anything
+   but a first prompt, to get started — see `DECISIONS.md`.
 
 ## Day to day
 
@@ -156,7 +157,7 @@ Three layers, each catching a different kind of mistake:
 
 1. **Unit tests** (`npm test`, `vitest`) — pure logic: frontmatter
    parse/serialize, slugs, the GitHub API layer's conflict handling
-   (mocked `fetch`), CSV parsing, session prompt selection, the markdown
+   (mocked `fetch`), prompt-deck parse/add/edit, session prompt selection, the markdown
    render pipeline, publish/unpublish. Fast, no browser.
 2. **E2E tests** (`npm run test:e2e`, `tests/e2e/`, Playwright) — real
    browser, real built app, against `tests/e2e/githubMock.js`, a stateful
@@ -187,7 +188,7 @@ src/
     pieces.js               piece-level ops (list/load/create/save/duplicate/delete)
     publish.js                publish/unpublish — the public-repo half
     autosave.js               local-only draft safety net, keyed by piece path
-    promptDeck.js             faq-chart.csv fetch + parse
+    promptDeck.js             faq-chart.jsonl fetch/parse/add/edit
     session.js                prompt selection, answered-count, commit-message format
     theme.js                  settings persistence + application (theme/font/size/width/link-color)
     search.js                  pure helpers behind Home's Fuse.js search + status filter

@@ -730,3 +730,69 @@ curled every reference (`/FAQ/`, `/FAQ/post.css`, `/FAQ/theme.js`,
 — all 200s. Not the same as an actual GitHub Pages deploy, but a much
 closer approximation than root-serving, and it's what actually caught this
 the second time.
+
+## The prompt deck moved again: CSV to JSONL — Josh's call, for in-app editing
+
+The deck went `.xlsx` → `.csv` in Phase 3 (see above). It's now
+`faq-chart.jsonl` — one JSON object per line, one line per prompt — because
+Josh wants prompts addable and editable from inside the app itself (the
+Session screen's "none of these, let's make a new prompt" escape valve,
+plus editing an existing prompt), and asked directly whether CSV or a more
+"dictionary-like" format would serve that better.
+
+**Why JSONL over CSV, and over a single JSON array:**
+
+- **Appending is a single line, not a whole-file rewrite with re-escaping.**
+  A CSV append means re-serializing a row through the same
+  comma/quote-escaping logic every other row used; a JSON-array append
+  means re-parsing and re-stringifying the entire array. A JSONL append is
+  `oldText + '\n' + JSON.stringify(newPrompt)`.
+- **Editing one prompt touches exactly one line** — a git diff shows the
+  one prompt that changed, not a reflowed CSV row or a reindented chunk of
+  a pretty-printed array. Still exactly as git-diffable as the CSV was
+  (the property Phase 3 picked CSV for over `.xlsx` in the first place),
+  arguably more legible since each line stands alone.
+- **Dictionary-like, addressed by field name, not column position** — the
+  literal thing asked for. `tags`/`seeAlso` are native arrays, not a
+  sub-delimited string inside one CSV cell (no delimiter-within-delimiter
+  ambiguity to parse around, which the CSV reader already had nontrivial
+  logic for).
+- No new dependency either way — `JSON.parse`/`JSON.stringify` per line
+  replaces the ~60-line hand-rolled CSV reader from Phase 3, which is now
+  dead and removed.
+
+**Shape**, one line, e.g.:
+`{"number":24,"category":"Assessment","question":"On grading curves","tags":["grading"],"seeAlso":[121],"connections":"See 121.","outsideWorks":""}`
+— the same fields `parsePromptDeck` already produced from CSV, so nothing
+downstream (`session.js`, `Session.jsx`, `publish.js`'s `lookupPromptMeta`)
+needed to change; only `promptDeck.js` itself did.
+
+**Numbering**: `addPrompt` computes the next number itself (current max +
+1) — the caller never supplies or guesses one, so two prompts can never
+collide by picking the same number, and Session's quick-add form only
+ever asks for category/question/tags.
+
+**Write path reuses `github.js`'s existing `updateFile` / `ConflictError`
+machinery** (the same read-sha, write-with-sha, catch-409 pattern every
+other write in this app uses) rather than inventing a separate concurrency
+story for the deck specifically — `addPrompt`/`updatePrompt` both read the
+current file (and its sha) fresh, mutate the in-memory array, and write
+the whole file back. For a single user this is a rare race in practice,
+same acceptance already made for cross-repo publish/unpublish (Phase 4).
+
+**"Excel" is out of the picture entirely now, not just `.xlsx`.** Phase 3's
+CSV move still described the deck as something exported from
+Excel/Sheets/Numbers; now that prompts are meant to be added/edited from
+the app itself, that's no longer the primary path (direct JSONL editing,
+by hand or via the app, is) — `config.js`'s stale `faq-chart.xlsx` comment
+and README's Excel/Sheets/Numbers export instructions are updated to match.
+Editing the raw file directly (by hand, or with any text/JSON tool) still
+works fine if ever wanted — JSONL has no format lock-in the way `.xlsx`
+did.
+
+**Not yet done: migrating the real `faq-chart.csv` in `writing-content`.**
+That's real, private data living in a repo this session doesn't have
+access to by default — needs Josh's explicit go-ahead to add that repo to
+scope before touching it, and the plan is to keep the old CSV in place as
+a non-destructive backup rather than deleting it once the JSONL version
+is confirmed to have the same row count and content.

@@ -1,14 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { installGithubMock, seedToken } from './githubMock.js';
 
-const CSV = [
-  '#,Category,Question / Topic,Keywords / Tags,References to Other Questions,Explanation of Connections,References to Outside Works / Authors',
-  '24,Assessment,On grading curves,grading,#121,See 121.,',
-  '121,Math Confidence,Why does math make me anxious?,anxiety,#24,See 24.,',
+const DECK_JSONL = [
+  JSON.stringify({ number: 24, category: 'Assessment', question: 'On grading curves', tags: ['grading'], seeAlso: [121], connections: 'See 121.' }),
+  JSON.stringify({ number: 121, category: 'Math Confidence', question: 'Why does math make me anxious?', tags: ['anxiety'], seeAlso: [24], connections: 'See 24.' }),
 ].join('\n');
 
 test('a session deals a prompt, writes, and saves a piece with the prompt recorded', async ({ page }) => {
-  const mock = installGithubMock(page, { contentRepo: { 'faq-chart.csv': { content: CSV, sha: 'csv-sha' } } });
+  const mock = installGithubMock(page, { contentRepo: { 'faq-chart.jsonl': { content: DECK_JSONL, sha: 'deck-sha' } } });
   await seedToken(page);
 
   await page.click('text=Start a session');
@@ -32,9 +31,9 @@ test('a session deals a prompt, writes, and saves a piece with the prompt record
   expect(files[0][1].content).toMatch(/prompt: (24|121)/);
 });
 
-test('shows a visible error, not a blank deck, when the prompt CSV is malformed', async ({ page }) => {
+test('shows a visible error, not a blank deck, when the prompt deck is malformed', async ({ page }) => {
   installGithubMock(page, {
-    contentRepo: { 'faq-chart.csv': { content: 'not,the,right,headers', sha: 'csv-sha' } },
+    contentRepo: { 'faq-chart.jsonl': { content: 'not valid json', sha: 'deck-sha' } },
   });
   await seedToken(page);
   await page.click('text=Start a session');
