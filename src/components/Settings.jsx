@@ -18,7 +18,7 @@ export function publicSiteUrl(appUrl) {
   }
 }
 
-export function Settings({ onBack, onForgetToken }) {
+export function Settings({ onBack, onForgetToken, onOpenSiteContent }) {
   const appUrl = currentAppUrl();
   const siteUrl = publicSiteUrl(appUrl);
   const expiry = getTokenExpiry();
@@ -133,6 +133,14 @@ export function Settings({ onBack, onForgetToken }) {
 
       <label>Prompt deck path</label>
       <p class="muted">{config.CONTENT_DIR}/ for pieces, {config.PROMPT_DECK_PATH} for sessions</p>
+
+      <label>Site content</label>
+      <p class="muted">The public site's home-page intro and contact page — free markdown, edited here.</p>
+      <div class="row">
+        <button type="button" class="secondary" onClick={onOpenSiteContent}>
+          Edit site content
+        </button>
+      </div>
 
       <label>Token</label>
       {expiry ? (

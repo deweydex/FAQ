@@ -4,11 +4,12 @@ import { TokenEntry } from './components/TokenEntry.jsx';
 import { Home } from './components/Home.jsx';
 import { LazyEditor } from './components/LazyEditor.jsx';
 import { LazySession } from './components/LazySession.jsx';
+import { LazySiteContent } from './components/LazySiteContent.jsx';
 import { Settings } from './components/Settings.jsx';
 
 export function App() {
   const [connected, setConnected] = useState(hasToken());
-  // view: { name: 'home' } | { name: 'editor', path?: string, piece?: object } | { name: 'session' } | { name: 'settings' }
+  // view: { name: 'home' } | { name: 'editor', path?: string, piece?: object } | { name: 'session' } | { name: 'settings' } | { name: 'siteContent' }
   const [view, setView] = useState({ name: 'home' });
 
   if (!connected) {
@@ -35,6 +36,10 @@ export function App() {
     setView({ name: 'settings' });
   }
 
+  function openSiteContent() {
+    setView({ name: 'siteContent' });
+  }
+
   function forgetToken() {
     clearToken();
     setConnected(false);
@@ -57,7 +62,11 @@ export function App() {
   }
 
   if (view.name === 'settings') {
-    return <Settings onBack={backToHome} onForgetToken={forgetToken} />;
+    return <Settings onBack={backToHome} onForgetToken={forgetToken} onOpenSiteContent={openSiteContent} />;
+  }
+
+  if (view.name === 'siteContent') {
+    return <LazySiteContent onBack={openSettings} />;
   }
 
   return (

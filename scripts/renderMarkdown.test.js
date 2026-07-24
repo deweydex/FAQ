@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { createMarkdownRenderer, buildSeeAlsoLinks, buildPostsIndex, renderPostPage } from './renderMarkdown.mjs';
+import { createMarkdownRenderer, buildSeeAlsoLinks, buildPostsIndex, renderPostPage, renderContentPage, siteNav } from './renderMarkdown.mjs';
 
 describe('createMarkdownRenderer', () => {
   it('renders GFM tables and strikethrough (markdown-it core)', async () => {
@@ -132,5 +132,37 @@ describe('site/index.html', () => {
     expect(html).not.toMatch(/(?:href|src)="\/(?!\/)/);
     expect(html).not.toMatch(/fetch\('\/(?!\/)/);
     expect(html).toContain("fetch('./posts.json')");
+  });
+
+  it('has the site-nav home link and the HOME_INTRO placeholder render-posts.mjs replaces', () => {
+    const root = path.dirname(fileURLToPath(import.meta.url));
+    const html = readFileSync(path.join(root, '..', 'site', 'index.html'), 'utf-8');
+    expect(html).toContain('<header class="site-nav"><a href="./">');
+    expect(html).toContain('<!-- HOME_INTRO -->');
+  });
+});
+
+describe('siteNav', () => {
+  it('links home relatively, never with a domain-root-absolute path', () => {
+    expect(siteNav('../')).toBe('<header class="site-nav"><a href="../">Josh\'s FAQ</a></header>');
+    expect(siteNav('')).toContain('href="./"');
+  });
+});
+
+describe('renderContentPage', () => {
+  it('renders a simple page with the site nav and no domain-root-absolute paths', () => {
+    const html = renderContentPage({ title: 'Contact', bodyHtml: '<p>Reach me at <a href="mailto:x@y.com">x@y.com</a></p>' });
+    expect(html).not.toMatch(/(?:href|src)="\/(?!\/)/);
+    expect(html).toContain('<title>Contact</title>');
+    expect(html).toContain('src="../theme.js"');
+    expect(html).toContain('href="../post.css"');
+    expect(html).toContain("Josh's FAQ");
+    expect(html).toContain('mailto:x@y.com');
+  });
+
+  it('escapes the title to avoid breaking out of HTML', () => {
+    const html = renderContentPage({ title: '<script>alert(1)</script>', bodyHtml: '<p>body</p>' });
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;');
   });
 });

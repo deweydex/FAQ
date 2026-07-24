@@ -790,12 +790,17 @@ Editing the raw file directly (by hand, or with any text/JSON tool) still
 works fine if ever wanted — JSONL has no format lock-in the way `.xlsx`
 did.
 
-**Not yet done: migrating the real `faq-chart.csv` in `writing-content`.**
-That's real, private data living in a repo this session doesn't have
-access to by default — needs Josh's explicit go-ahead to add that repo to
-scope before touching it, and the plan is to keep the old CSV in place as
-a non-destructive backup rather than deleting it once the JSONL version
-is confirmed to have the same row count and content.
+**Done: the real `faq-chart.csv` in `writing-content` is migrated.**
+Josh confirmed nothing there was sensitive and authorized adding the repo
+to scope. Converted with the exact CSV parser the app used to read it
+(preserved from git history, not reconstructed from memory), then
+verified by re-parsing the written JSONL and diffing every field against
+the CSV-parsed version — all 128 prompts matched exactly, same 14
+categories as Phase 1's original count. `faq-chart.csv` is kept in place
+as a non-destructive backup, not deleted. Pushed as its own commit,
+rebased onto `writing-content`'s `main` (which had moved — Josh had been
+using the live app while this was in progress, adding real draft pieces
+from sessions) rather than force-pushing over that new work.
 
 ## In-app prompt add/edit, and tag autocomplete
 
@@ -847,3 +852,61 @@ with a correctly-computed number; editing rewrites in place, leaving the
 other prompt untouched) and `tests/e2e/phase5.spec.js` (tag suggestions
 include tags used elsewhere, excluding ones already on the current
 piece).
+
+## Editable site intro/contact, and a persistent home link
+
+Requested directly, designed together after Josh answered three concrete
+questions (contact: free markdown; intro: same, at the top of the index;
+nav: a persistent "Josh's FAQ" home link, upper left, on every page).
+
+**Storage: `site-content/home-intro.md` and `site-content/contact.md` in
+the *public* repo**, not `writing-content` — this is reader-facing prose,
+not private content, so it belongs with the code/posts it's part of.
+Both are optional: a build with neither present just renders without an
+intro block and without a `/contact/` page, rather than erroring — the
+feature only turns on once something's actually been written, no
+placeholder copy invented on Josh's behalf.
+
+**A new in-app screen** (`SiteContent.jsx`, dynamic-imported as
+`LazySiteContent` — same reason as the Editor/Session split, it pulls in
+Milkdown), reachable from a new "Edit site content" button in Settings.
+One Milkdown editor, a two-way toggle between "Home page intro" and
+"Contact page," Save writes straight to the public repo via
+`src/lib/siteContent.js`'s `getSiteContent`/`saveSiteContent` (same
+read-sha/write-with-sha shape as every other write in this app — no new
+concurrency story). The token already needs write access to the public
+repo for Publish/Unpublish, so no new scope is needed.
+
+**Rendered at build time, through the same `createMarkdownRenderer()`
+already used for posts** — one flavor of markdown, one place either could
+break, matching the plan's round-trip-fidelity principle. The intro is
+spliced into `dist/index.html` via a literal `<!-- HOME_INTRO -->`
+placeholder comment in `site/index.html` that `render-posts.mjs`
+string-replaces after `assemble-dist.mjs` has already copied the file —
+this runs last in the build for exactly this reason (posts.json's own
+generation already worked the same way: append after the static copy,
+don't fight over who's the source of truth for `dist/index.html`). The
+contact page reuses the post-page template's head boilerplate via a new
+`renderContentPage()` — same self-hosted fonts/KaTeX/theme.js, minus the
+per-post meta/tags/see-also that don't apply to free-written prose.
+
+**The "Josh's FAQ" home link replaces the old "&larr; All pieces" back-
+link on post pages**, rather than sitting alongside it — one persistent,
+always-in-the-same-place way home is what was asked for ("so we can
+always go home easily... that's sufficient"), and a second, differently-
+worded link to the same place would just be redundant chrome. Same nav
+markup (`siteNav()`, exported from `renderMarkdown.mjs`) is used on the
+index, every post page, and the contact page, so the site has one
+consistent navigation element rather than three ad hoc ones.
+
+**Verified**: `src/lib/siteContent.test.js` (get/save, both the create-
+new and update-existing-sha paths), `renderMarkdown.test.js` (`siteNav`
+and `renderContentPage` never emit a domain-root-absolute path — the
+same bug class as the fix above, guarded against from the start this
+time — plus title-escaping), a real build with fixture intro/contact
+content checked both by direct file inspection and against the `/FAQ/`-
+subpath simulation (index's injected intro, the generated `/contact/`
+page, and its `../post.css`/`../theme.js` all resolving correctly one
+directory deep). E2E (`tests/e2e/settings.spec.js`): editing the home
+intro and the contact page from the app writes each to its own file in
+the public repo, independently of the other.
