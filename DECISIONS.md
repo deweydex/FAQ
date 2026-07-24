@@ -790,12 +790,17 @@ Editing the raw file directly (by hand, or with any text/JSON tool) still
 works fine if ever wanted — JSONL has no format lock-in the way `.xlsx`
 did.
 
-**Not yet done: migrating the real `faq-chart.csv` in `writing-content`.**
-That's real, private data living in a repo this session doesn't have
-access to by default — needs Josh's explicit go-ahead to add that repo to
-scope before touching it, and the plan is to keep the old CSV in place as
-a non-destructive backup rather than deleting it once the JSONL version
-is confirmed to have the same row count and content.
+**Done: the real `faq-chart.csv` in `writing-content` is migrated.**
+Josh confirmed nothing there was sensitive and authorized adding the repo
+to scope. Converted with the exact CSV parser the app used to read it
+(preserved from git history, not reconstructed from memory), then
+verified by re-parsing the written JSONL and diffing every field against
+the CSV-parsed version — all 128 prompts matched exactly, same 14
+categories as Phase 1's original count. `faq-chart.csv` is kept in place
+as a non-destructive backup, not deleted. Pushed as its own commit,
+rebased onto `writing-content`'s `main` (which had moved — Josh had been
+using the live app while this was in progress, adding real draft pieces
+from sessions) rather than force-pushing over that new work.
 
 ## In-app prompt add/edit, and tag autocomplete
 
