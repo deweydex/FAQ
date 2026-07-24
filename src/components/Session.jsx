@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { fetchPromptDeck } from '../lib/promptDeck.js';
+import { fetchPromptDeck, addPrompt, updatePrompt } from '../lib/promptDeck.js';
 import { listPieces, createPiece, savePiece } from '../lib/pieces.js';
 import { pickPrompt, computeAnsweredNumbers, listCategories, sessionCommitMessage } from '../lib/session.js';
 import { saveLocalDraft, clearLocalDraft } from '../lib/autosave.js';
+import { getSettings } from '../lib/theme.js';
 import { MilkdownEditor } from './MilkdownEditor.jsx';
+import { SyntaxHelp } from './SyntaxHelp.jsx';
 
 const DURATION_PRESETS = [20, 30, 45, 60];
 const DEFAULT_DURATION = 20;
@@ -32,6 +34,14 @@ export function Session({ onBack }) {
   const [duration, setDuration] = useState(DEFAULT_DURATION);
   const [customDuration, setCustomDuration] = useState('');
   const [prompt, setPrompt] = useState(null);
+
+  // Add/edit-a-prompt form: null when hidden. Shared between the "none of
+  // these, let's make a new prompt" quick-add and editing the currently
+  // dealt prompt — both write through promptDeck.js's addPrompt/updatePrompt
+  // and only differ in whether a prompt already exists to prefill from.
+  const [promptForm, setPromptForm] = useState(null); // { mode: 'add' | 'edit', category, question, tagsText }
+  const [savingPrompt, setSavingPrompt] = useState(false);
+  const [promptFormError, setPromptFormError] = useState('');
 
   const [phase, setPhase] = useState('picking'); // 'picking' | 'writing' | 'ended'
   const [sessionPieces, setSessionPieces] = useState([]); // [{path, title, promptNumber, status}]
@@ -133,6 +143,52 @@ export function Session({ onBack }) {
 
   function handleSkip() {
     dealNewPrompt(prompt?.number);
+  }
+
+  function textToTags(text) {
+    return text.split(',').map((t) => t.trim()).filter(Boolean);
+  }
+
+  function openAddPromptForm() {
+    setPromptFormError('');
+    setPromptForm({ mode: 'add', category: categoryFilter || '', question: '', tagsText: '' });
+  }
+
+  function openEditPromptForm() {
+    if (!prompt) return;
+    setPromptFormError('');
+    setPromptForm({ mode: 'edit', category: prompt.category, question: prompt.question, tagsText: prompt.tags.join(', ') });
+  }
+
+  // Save just writes the prompt to the deck and (for add) hands it back as
+  // the current prompt on the picking screen — same as if it had been
+  // dealt normally, so "Write this" afterward is the ordinary flow, not a
+  // special case.
+  async function handleSavePromptForm() {
+    if (!promptForm) return;
+    setSavingPrompt(true);
+    setPromptFormError('');
+    try {
+      const fields = {
+        category: promptForm.category,
+        question: promptForm.question,
+        tags: textToTags(promptForm.tagsText),
+      };
+      if (promptForm.mode === 'add') {
+        const created = await addPrompt(fields);
+        setDeck((d) => [...d, created]);
+        setPrompt(created);
+      } else {
+        const updated = await updatePrompt(prompt.number, fields);
+        setDeck((d) => d.map((p) => (p.number === updated.number ? updated : p)));
+        setPrompt((p) => (p && p.number === updated.number ? updated : p));
+      }
+      setPromptForm(null);
+    } catch (err) {
+      setPromptFormError(err.message || 'Could not save the prompt.');
+    } finally {
+      setSavingPrompt(false);
+    }
   }
 
   async function beginWriting(chosenPrompt) {
@@ -368,9 +424,64 @@ export function Session({ onBack }) {
               </div>
             )}
             {prompt.connections && <p class="muted">{prompt.connections}</p>}
+            <div class="row">
+              <button type="button" class="secondary" onClick={openEditPromptForm}>
+                Edit this prompt
+              </button>
+            </div>
           </div>
         ) : (
           <p class="muted">No prompts in that category.</p>
+        )}
+
+        {promptForm && (
+          <div class="conflict-panel">
+            <h2>{promptForm.mode === 'add' ? 'New prompt' : 'Edit prompt'}</h2>
+            {promptFormError && <div class="error-banner">{promptFormError}</div>}
+
+            <label for="prompt-form-category">Category</label>
+            <input
+              id="prompt-form-category"
+              type="text"
+              list="prompt-form-categories"
+              value={promptForm.category}
+              onInput={(e) => setPromptForm({ ...promptForm, category: e.currentTarget.value })}
+            />
+            <datalist id="prompt-form-categories">
+              {categories.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+
+            <label for="prompt-form-question">Question</label>
+            <textarea
+              id="prompt-form-question"
+              rows="3"
+              value={promptForm.question}
+              onInput={(e) => setPromptForm({ ...promptForm, question: e.currentTarget.value })}
+            />
+
+            <label for="prompt-form-tags">Tags (comma-separated)</label>
+            <input
+              id="prompt-form-tags"
+              type="text"
+              value={promptForm.tagsText}
+              onInput={(e) => setPromptForm({ ...promptForm, tagsText: e.currentTarget.value })}
+            />
+
+            <div class="row">
+              <button
+                type="button"
+                onClick={handleSavePromptForm}
+                disabled={savingPrompt || !promptForm.question.trim()}
+              >
+                {savingPrompt ? 'Saving…' : 'Save'}
+              </button>
+              <button type="button" class="secondary" onClick={() => setPromptForm(null)} disabled={savingPrompt}>
+                Cancel
+              </button>
+            </div>
+          </div>
         )}
 
         <label>Duration</label>
@@ -401,6 +512,9 @@ export function Session({ onBack }) {
           </button>
           <button class="secondary" onClick={handleSkip} disabled={!prompt}>
             Next
+          </button>
+          <button type="button" class="secondary" onClick={openAddPromptForm}>
+            None of these — new prompt
           </button>
         </div>
 
@@ -435,7 +549,10 @@ export function Session({ onBack }) {
         <span class="muted">
           #{piece?.data.prompt} · {formatClock(Math.max(0, secondsLeft))}
         </span>
-        {saving && <span class="muted">Saving…</span>}
+        <div class="row" style="margin: 0;">
+          <SyntaxHelp />
+          {saving && <span class="muted">Saving…</span>}
+        </div>
       </div>
 
       {error && <div class="error-banner">{error}</div>}
@@ -479,18 +596,27 @@ export function Session({ onBack }) {
         </div>
       )}
 
-      <label for="session-title">Title</label>
+      <label for="session-title" class="visually-hidden">
+        Title
+      </label>
       <input
         id="session-title"
+        class="title-field"
         type="text"
+        placeholder="Title"
         value={title}
         onInput={(e) => setTitle(e.currentTarget.value)}
       />
 
-      <label for="session-body">Body</label>
+      <hr class="piece-divider" />
+
+      <label for="session-body" class="visually-hidden">
+        Body
+      </label>
       <MilkdownEditor
         key={`${piece?.path}:${bodyVersion}`}
         defaultValue={body}
+        spellcheck={getSettings().spellcheck}
         onChange={setBody}
         onReady={(api) => {
           milkdownApiRef.current = api;

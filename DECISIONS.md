@@ -466,3 +466,384 @@ and their `test()` globals collide if both try to collect the same file.**
 `vite.config.js` now excludes `tests/e2e/**` from vitest's collection;
 `playwright.config.js`'s `testDir` points only at `tests/e2e/`. Two
 runners, two non-overlapping directories, no shared file ever loaded by both.
+
+## Cross-cutting: a Settings screen, ahead of Phase 5 — scoped deliberately
+
+Requested directly: "a place in settings that tells us whatever info we
+might need like where the URL ends up." The plan's Settings screen
+(screens section 5) is Phase 5 scope, and bundles two different kinds of
+thing: reference/diagnostic info (token expiry, forget token) and texture
+(dark mode, font, size, line width, link color, spellcheck). Only the
+first kind is what was asked for here, so `Settings.jsx` is exactly that —
+app/public-site URLs, repo links, prompt-deck path, token expiry, forget
+token. **Theming is still Phase 5's job, not started.** Calling this
+"Settings" rather than something Phase-5-avoidant like "Info" matches the
+plan's own naming and gives the eventual theming panel a screen to grow
+into, rather than requiring a second one later.
+
+**App/public-site URLs are computed from the page's own `window.location`,
+not reconstructed from `config.js`'s `GITHUB_OWNER`/`PUBLIC_REPO`.** The
+app is a client-rendered SPA with no internal routing (view state, not URL
+state — see `App.jsx`'s `view` object), so `window.location.href` at any
+point *is* the app's true root URL, whatever it actually is right now —
+correct even behind a custom domain, where guessing a `github.io` pattern
+from repo names would be wrong. The public site's URL is derived from that
+via `new URL('../', appUrl)` — one directory up from `/app/`, matching the
+plan's `/` + `/app/` split exactly, and equally accurate regardless of
+domain. `publicSiteUrl()` is exported and unit-tested directly
+(`Settings.test.js`) against this exact logic, including the
+un-parseable-input case (returns `null` rather than throwing).
+
+**Fine-grained PAT scopes aren't shown — said plainly, not glossed over.**
+The plan's Settings description says "view scopes"; there's no GitHub
+contents-API endpoint this app already talks to that exposes a fine-grained
+token's actual granted permissions (unlike the expiration, which arrives
+as a response header on every call — see Phase 1 DECISIONS.md). Rather
+than fake it or silently drop the feature, the screen says so and links to
+GitHub's own token settings page where the real answer lives.
+
+**"Forget token" moved from Home's top bar into Settings**, matching where
+the plan actually puts token management. Home's top bar now opens Settings
+instead of forgetting the token directly — one fewer destructive action
+sitting one tap away on the screen you land on every visit.
+
+## Phase 5
+
+**`src/lib/theme.js` is the single source of truth for settings** —
+`localStorage` key `wa_settings`, defaults `{theme: 'system', font: 'serif',
+fontSize: 'medium', lineWidth: 'medium', linkColor: '#2f5d50', spellcheck:
+true}` — applied as CSS custom properties (`--font-family`,
+`--base-font-size`, `--line-width`, `--link-color`) plus a `data-theme`
+attribute on `<html>`, per the plan's exact settings list. `Settings.jsx`
+(already built ahead of Phase 5 for the reference/diagnostic half — see the
+cross-cutting section above) now grows the texture half: `<select>`s for
+theme/font/size/width, a color input for link color, a checkbox for
+spellcheck, each calling `saveSettings()` + `applySettings()` immediately so
+the effect is visible without a page reload.
+
+**Two new runtime dependencies: `@fontsource/source-serif-4` and
+`@fontsource/inter`.** The plan's library table names "Source Serif 4 or
+Literata" and "system stack or Inter" as the font choices, and both ship
+self-hostable per-weight CSS files referencing local `.woff2`/`.woff`
+assets — no CDN fetch, same principle already applied to KaTeX's fonts in
+Phase 2/4. Only the weights actually used (400, 400-italic, 700) are
+imported on the app side (Vite's CSS pipeline resolves and bundles just
+those); the public site copies only the same three weights' referenced font
+files at build time (see below) rather than each package's full `files/`
+directory (which also carries cyrillic/greek/vietnamese subsets and every
+other weight — ~7.5MB combined, most of it dead weight for this site).
+
+**Crepe's editor theme is overridden via its own CSS custom properties**
+(`--crepe-color-background`, `--crepe-color-on-background`, etc., all
+scoped to `.milkdown`), remapped in `app.css` under a
+`.milkdown-editor .milkdown { ... }` selector — higher specificity than
+Crepe's own `.milkdown { ... }` rule, so it wins regardless of stylesheet
+load order without needing `!important`. This is how the editor follows
+dark mode and font choice instead of keeping its own fixed light palette.
+
+**Public site theming duplicates `src/lib/theme.js`'s logic into
+`site/theme.js`, rather than sharing code.** The public site ships no
+bundler (Phase 4's deliberate choice — see the cross-cutting notes above),
+so there's nothing to import the app's module into; `site/theme.js` is a
+plain, synchronous script with the same `wa_settings` key, defaults, and
+`FONT_STACKS`/`FONT_SIZES`/`LINE_WIDTHS` tables, copy-pasted rather than
+imported. This works because the app (`/app/`) and the public site (`/`)
+are the same origin, so `localStorage` is shared even though the two are
+built completely differently — a setting changed in the app is already in
+effect the next time a published piece is read. `site/post.css` uses the
+exact same CSS variable names as `app.css` (`--ink`, `--paper`, `--surface`,
+`--line`, `--muted`, `--accent`, `--font-family`, `--font-mono`,
+`--base-font-size`, `--line-width`, `--link-color`) for the same reason —
+one shared vocabulary, two independent stylesheets.
+
+**Flash-of-wrong-theme prevention: an inline `<head>` script in `index.html`
+(the app shell), and `site/theme.js` loaded synchronously (not `defer`, not
+`type="module"`) before the stylesheet in both `site/index.html` and every
+generated post page (`renderPostPage()` in `scripts/renderMarkdown.mjs`).**
+Each of these is a separate HTML document that must self-bootstrap before
+its own first paint — there's no single shared "app load" moment to hook
+for a static multi-page site — so the small duplication across three
+places (app shell, site index, post template) is accepted as the normal
+cost of that shape, not a maintenance gap. `index.html`'s inline version
+only sets `data-theme` (font/size/width/link-color are applied a moment
+later by `main.jsx`'s `applySettings(getSettings())`, since the app is a
+single bundled entry point); `site/theme.js` sets everything at once,
+since for the static site it *is* the entire bootstrap.
+
+**Font/size/width/link-color copy is the app's own CSS custom properties on
+`<html>`, computed once at `main.jsx` startup** — `applySettings(getSettings())`
+runs before `render()`, so the first paint already reflects stored settings
+rather than a default flash-then-correct.
+
+**Fuse.js wired into Home's search**, per the plan's library table — fuzzy
+match over `title`, `tags`, and (new) `promptText`, the prompt deck's
+question text for pieces that started from a session prompt. Pulling in the
+deck for this is an extra `fetchPromptDeck()` call on Home mount, made
+non-critical (same pattern as `Session.jsx`'s answered-count fetch): if it
+fails, search still works over title/tags alone rather than blocking the
+screen. `src/lib/search.js` holds the two pure pieces (`attachPromptText`,
+`filterByStatus`) so they're unit-testable without Fuse.js or a rendered
+DOM; the draft/published filter is a three-way button toggle (all/draft/
+published), not a checkbox, to make the current selection visible at a
+glance.
+
+**Per-piece history reads GitHub's own commits-for-a-path endpoint**
+(`GET /repos/{repo}/commits?path=...`), added as `listCommits()` in
+`github.js` — no versioning system of our own, exactly as the plan's "git
+*is* your version history" section promises. Rendered as a small panel
+(`PieceHistory.jsx`) opened from a "History" button in the Editor, listing
+each commit's message/date linked out to GitHub's own commit view. A 404
+(e.g. a brand-new piece with no history yet, or the mocked API in tests)
+resolves to an empty list rather than an error — an unwritten history is a
+normal state, not a failure.
+
+**See-also chips in sessions need no Phase 5 work** — `Session.jsx`
+already renders them (Phase 3, from the prompt deck's `References to Other
+Questions` column). Noted here only so this file has a record that the
+plan's Phase 5 bullet was checked, not silently skipped.
+
+**A syntax/help "(i)" icon** (`SyntaxHelp.jsx`) — requested directly,
+matching the plan's own screens-2/3 spirit of not making math/code syntax
+something you have to already know. A small round button next to the
+status pill in the Editor's and Session's top bar opens a static cheat
+sheet (headings, bold/italic, inline/block code, inline/display math, task
+lists, tables, links) — reference only, not a live preview, since the
+editor already renders these live as you type.
+
+**Minimal, borderless editor layout — a mid-build request, not a plan
+gap.** Requested directly: no boxed textarea/input affordances, text
+reading as though written directly on the page background. `app.css`'s
+`.milkdown-editor` lost its border/background/padding (it already inherits
+`var(--paper)` via the Crepe variable overrides above, so removing the box
+just lets that show through); the Editor's title field became a borderless,
+larger `input.title-field` with a placeholder instead of a label-above-box
+pattern; tags became a row of pill-shaped chips with a dashed "+" pill to
+add one, instead of a comma-separated text box (`Editor.jsx`'s `addTag`/
+`removeTag`, backed by the same `tagsText` string state and
+`textToTags`/`tagsToText` round-trip already there — the chip UI is a
+different view over the same data, not a new storage shape). A hairline
+`<hr class="piece-divider">` replaces the boxed-section boundary. Visible
+`<label>`s that would reintroduce the "form" look are kept as
+`.visually-hidden` for screen readers rather than dropped outright.
+
+**Known limitation, not fixed here: Shiki-highlighted code blocks don't
+follow dark mode.** `scripts/renderMarkdown.mjs` renders fenced code with a
+single fixed theme (`github-light`) baked in as inline styles per token —
+that's how Shiki's synchronous, build-time `codeToHtml` call works (see
+Phase 4 DECISIONS.md). Dark-mode CSS variables can't override inline
+`style="color:#24292e"` attributes. Fixing this properly means Shiki's
+dual-theme mode (`themes: {light, dark}` plus CSS-variable output and a
+theme-switching rule) — real added complexity for a case that doesn't
+block the Phase 5 exit test, which is about prose readability
+("proofread on"), not code blocks specifically. Left as a documented gap
+for a future pass, not silently accepted.
+
+**Verified**: `src/lib/theme.test.js` (settings defaults/merge/corrupt-
+storage fallback, `applySettings` resolving `system` vs. an explicit
+choice, CSS variables set correctly), `src/lib/search.test.js`
+(`attachPromptText`/`filterByStatus`), `github.test.js`'s new
+`listCommits` cases (mapping, 404-to-empty-list). E2E
+(`tests/e2e/phase5.spec.js`): theme/font selection updates `<html>`'s
+`data-theme` and `--font-family` and survives a reload; toggling spellcheck
+off in Settings is reflected as `spellcheck="false"` the next time the
+editor opens; Home's search narrows the list and the draft/published
+filter isolates each; the "(i)" syntax panel opens and closes; the History
+panel opens and shows its (mock-appropriate) empty state. A full build was
+also run and served locally to confirm the public site's font files and
+`theme.js`/`post.css` actually resolve (200s, not 404s) — see the dist
+smoke check run alongside this phase's commits.
+
+**Not verified here, needs Josh's phone, per the plan's exact Phase 5 exit
+test:** "dark mode + serif on the phone reads well enough to proofread
+on." Nothing here substitutes for that. The Phase 4 manual exit test
+(publish/unpublish live within two minutes) is also still outstanding —
+see `EXIT_TESTS.md`.
+
+**Bug found and fixed in a post-build sweep: Escape while adding a tag
+committed it anyway, instead of cancelling.** `Editor.jsx`'s tag input is
+conditionally rendered (`addingTag ? <input> : <button>`), and its `onBlur`
+commits whatever was typed — needed so tapping away from the field still
+saves a tag, the normal mobile pattern. Escape set `addingTag` to `false`
+to dismiss the field, which unmounts the `<input>`; removing a focused
+element fires a native `blur` first, which still ran the same commit
+handler — with a closure captured *before* Escape's state update, so it
+saw the pre-cancel text and added it anyway. Confirmed with a failing
+Playwright test before touching the fix (`tests/e2e/phase5.spec.js`'s "Tag
+chip editor" case), then fixed with a ref flag (`cancelingTagRef`) set
+synchronously in the Escape handler — refs keep the same identity across
+renders, so the stale blur-time closure still sees the flag and skips the
+commit. Found via a deliberate sweep of the Phase 5 diff, not reported by
+Josh.
+
+## Bug: the public site was completely broken on the real deployed URL
+
+Josh checked the live site (`deweydex.github.io/FAQ/`) and got "Couldn't
+load pieces (posts.json request failed: 404)." — the page underneath was
+also unstyled, meaning `post.css` had 404'd too.
+
+**Root cause**: `deweydex.github.io/FAQ/` is a GitHub Pages *project*
+site, served under a `/FAQ/` subpath, not the domain root. Every
+public-site reference — `site/index.html`'s `<script src="/theme.js">`,
+`<link href="/post.css">`, `fetch('/posts.json')`, its per-post
+`a.href = '/' + slug + '/'`, and `renderMarkdown.mjs`'s `renderPostPage()`
+template (`/theme.js`, `/assets/katex/katex.min.css`, `/post.css`,
+`href="/"`, see-also links) — used a domain-root-absolute path. Those
+resolve to `deweydex.github.io/post.css`, not
+`deweydex.github.io/FAQ/post.css`. This predates Phase 5: Phase 4 already
+shipped `/post.css`/`/posts.json`/`href="/"` this way; Phase 5 just
+extended the same (broken) pattern to `/theme.js`. It went undetected
+through every phase's E2E suite and every earlier "verified: 200, not 404"
+build check in this file, because `scripts/serve-dist.mjs` (used by both
+local dev checks and the Playwright `webServer`) serves `dist/` at
+`localhost`'s own root — so root-absolute paths resolve correctly there
+and only break once actually deployed under a repo-name subpath. Confirmed
+via the GitHub Actions API that the deploy itself had succeeded (so this
+wasn't a broken build or a stale deploy) before concluding it was a path
+bug, not a pipeline bug.
+
+**Fix**: every public-site reference is now relative instead of
+domain-root-absolute — `./post.css`/`./theme.js`/`./posts.json`/bare
+`slug + '/'` from `site/index.html` (site root, depth 0), and
+`../post.css`/`../theme.js`/`../assets/katex/katex.min.css`/`../`/`../slug/`
+from `renderPostPage()`'s template (every post page lives exactly one
+directory deep, `/<slug>/index.html`, a fixed depth — no need for a
+general-purpose relative-depth calculator). This is the same principle
+the app side already used (Vite's `base: './'`, chosen in Phase 1
+specifically so the build wouldn't need to know its own deployed subpath)
+extended to the hand-written public site, which had never gotten the same
+treatment. `site/post.css`'s own font `@import`s were already relative
+and unaffected — CSS `@import` resolves against the *stylesheet's* own
+URL, which never changes regardless of which page links to it, so that
+part was fine without changes.
+
+**Verified properly this time**: added a regression test
+(`scripts/renderMarkdown.test.js`) asserting the generated post-page HTML
+and `site/index.html`'s raw source contain no `href="/`/`src="/`/`fetch('/`
+pattern — cheap, catches this whole bug class without needing a
+subpath-aware test server. Then, since that class of bug is specifically
+invisible to root-served local checks, verified by actually reproducing
+GitHub Pages' subpath behavior: built `dist/`, copied it into a directory
+literally named `FAQ/`, served *that* with a plain static server, and
+curled every reference (`/FAQ/`, `/FAQ/post.css`, `/FAQ/theme.js`,
+`/FAQ/posts.json`, `/FAQ/<slug>/`, and the post page's own `../post.css`/
+`../assets/katex/katex.min.css` resolving correctly from one level deep)
+— all 200s. Not the same as an actual GitHub Pages deploy, but a much
+closer approximation than root-serving, and it's what actually caught this
+the second time.
+
+## The prompt deck moved again: CSV to JSONL — Josh's call, for in-app editing
+
+The deck went `.xlsx` → `.csv` in Phase 3 (see above). It's now
+`faq-chart.jsonl` — one JSON object per line, one line per prompt — because
+Josh wants prompts addable and editable from inside the app itself (the
+Session screen's "none of these, let's make a new prompt" escape valve,
+plus editing an existing prompt), and asked directly whether CSV or a more
+"dictionary-like" format would serve that better.
+
+**Why JSONL over CSV, and over a single JSON array:**
+
+- **Appending is a single line, not a whole-file rewrite with re-escaping.**
+  A CSV append means re-serializing a row through the same
+  comma/quote-escaping logic every other row used; a JSON-array append
+  means re-parsing and re-stringifying the entire array. A JSONL append is
+  `oldText + '\n' + JSON.stringify(newPrompt)`.
+- **Editing one prompt touches exactly one line** — a git diff shows the
+  one prompt that changed, not a reflowed CSV row or a reindented chunk of
+  a pretty-printed array. Still exactly as git-diffable as the CSV was
+  (the property Phase 3 picked CSV for over `.xlsx` in the first place),
+  arguably more legible since each line stands alone.
+- **Dictionary-like, addressed by field name, not column position** — the
+  literal thing asked for. `tags`/`seeAlso` are native arrays, not a
+  sub-delimited string inside one CSV cell (no delimiter-within-delimiter
+  ambiguity to parse around, which the CSV reader already had nontrivial
+  logic for).
+- No new dependency either way — `JSON.parse`/`JSON.stringify` per line
+  replaces the ~60-line hand-rolled CSV reader from Phase 3, which is now
+  dead and removed.
+
+**Shape**, one line, e.g.:
+`{"number":24,"category":"Assessment","question":"On grading curves","tags":["grading"],"seeAlso":[121],"connections":"See 121.","outsideWorks":""}`
+— the same fields `parsePromptDeck` already produced from CSV, so nothing
+downstream (`session.js`, `Session.jsx`, `publish.js`'s `lookupPromptMeta`)
+needed to change; only `promptDeck.js` itself did.
+
+**Numbering**: `addPrompt` computes the next number itself (current max +
+1) — the caller never supplies or guesses one, so two prompts can never
+collide by picking the same number, and Session's quick-add form only
+ever asks for category/question/tags.
+
+**Write path reuses `github.js`'s existing `updateFile` / `ConflictError`
+machinery** (the same read-sha, write-with-sha, catch-409 pattern every
+other write in this app uses) rather than inventing a separate concurrency
+story for the deck specifically — `addPrompt`/`updatePrompt` both read the
+current file (and its sha) fresh, mutate the in-memory array, and write
+the whole file back. For a single user this is a rare race in practice,
+same acceptance already made for cross-repo publish/unpublish (Phase 4).
+
+**"Excel" is out of the picture entirely now, not just `.xlsx`.** Phase 3's
+CSV move still described the deck as something exported from
+Excel/Sheets/Numbers; now that prompts are meant to be added/edited from
+the app itself, that's no longer the primary path (direct JSONL editing,
+by hand or via the app, is) — `config.js`'s stale `faq-chart.xlsx` comment
+and README's Excel/Sheets/Numbers export instructions are updated to match.
+Editing the raw file directly (by hand, or with any text/JSON tool) still
+works fine if ever wanted — JSONL has no format lock-in the way `.xlsx`
+did.
+
+**Not yet done: migrating the real `faq-chart.csv` in `writing-content`.**
+That's real, private data living in a repo this session doesn't have
+access to by default — needs Josh's explicit go-ahead to add that repo to
+scope before touching it, and the plan is to keep the old CSV in place as
+a non-destructive backup rather than deleting it once the JSONL version
+is confirmed to have the same row count and content.
+
+## In-app prompt add/edit, and tag autocomplete
+
+Requested directly, building on the JSONL move above. Session's picking
+screen gets a "None of these — new prompt" button next to Write this/Next,
+and an "Edit this prompt" button on the currently dealt prompt's card —
+both open the same small form (category, question, tags), backed by
+`promptDeck.js`'s new `addPrompt`/`updatePrompt`. Saving an add hands the
+new prompt back as the current one, exactly as if it had been dealt
+normally — "Write this" afterward is the ordinary flow, per Josh's own
+description, not a special case. The category field has a `<datalist>`
+of existing categories (free text still works — it's a suggestion list,
+not a closed enum), so "dictionary-like" doesn't mean rigid.
+
+**Numbering is never guessed by the caller.** `addPrompt` reads the deck
+fresh (not from possibly-stale local React state) and assigns
+current-max + 1 — so if the deck changed elsewhere since this screen
+loaded, the new prompt still gets a genuinely unused number, not a
+collision. Local `deck`/`prompt` state is then updated from the
+authoritative response, not recomputed locally.
+
+**Tag autocomplete (Editor.jsx)** uses the same native `<datalist>`
+technique — no new dependency. On mount, a non-critical `listPieces()`
+call collects every tag already used anywhere, offered as suggestions on
+the tag-add input, filtered to exclude tags already on the current piece.
+Purely a suggestion, not a closed vocabulary — typing anything new still
+works exactly as before.
+
+**Found two real E2E-test bugs while verifying this, not app bugs:**
+(1) `expect(locator('h2'))` assertions right after saving the prompt
+form matched *two* h2 elements — the form's own "New prompt"/"Edit
+prompt" heading, momentarily alongside the prompt card's — because a
+strict-mode-violation on a multi-element locator isn't retried the way a
+"wrong text" assertion is; confirmed the app itself was correct (via
+manual console/network-logged debugging showing the form closes and the
+deck updates with no error) before concluding it was the test, not the
+code, and fixed by waiting for the form to close first. (2) The edit-
+prompt test asserted a fixed "other prompt is untouched" text that
+assumed which of the two prompts `pickPrompt`'s randomness had dealt —
+true only half the time. Fixed by capturing the dealt prompt's actual
+text and deriving the untouched one from it, and confirmed stable across
+24 repeated runs (both random outcomes) rather than trusting one green
+run.
+
+**Verified**: `promptDeck.test.js`'s existing `addPrompt`/`updatePrompt`
+coverage from the JSONL move above. New E2E cases in
+`tests/e2e/session.spec.js` ("none of these" adds and deals a new prompt
+with a correctly-computed number; editing rewrites in place, leaving the
+other prompt untouched) and `tests/e2e/phase5.spec.js` (tag suggestions
+include tags used elsewhere, excluding ones already on the current
+piece).

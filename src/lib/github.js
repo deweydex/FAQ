@@ -157,6 +157,27 @@ export async function updateFile(repo, filePath, content, message, sha) {
   return res.json();
 }
 
+/**
+ * Lists commits that touched a single file, newest first — this is the
+ * per-piece history view from the plan's Phase 5 (git already gives us
+ * version history for free; this is just surfacing it). Returns a plain
+ * array of { sha, message, date, url }, trimmed to what the UI needs.
+ */
+export async function listCommits(repo, filePath, { perPage = 20 } = {}) {
+  const res = await request(
+    `/repos/${repo}/commits?path=${encodeURIComponent(filePath)}&per_page=${perPage}`
+  );
+  if (res.status === 404 || res.status === 409) return []; // empty repo, or path never committed
+  if (!res.ok) throw new GitHubError(`Failed to list history for ${filePath}`, res.status, await res.text());
+  const json = await res.json();
+  return json.map((c) => ({
+    sha: c.sha,
+    message: c.commit.message,
+    date: c.commit.author?.date || c.commit.committer?.date,
+    url: c.html_url,
+  }));
+}
+
 export async function deleteFile(repo, filePath, sha, message) {
   const res = await request(`/repos/${repo}/contents/${encodeURIComponent(filePath)}`, {
     method: 'DELETE',

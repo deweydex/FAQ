@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { loadPiece, savePiece, deletePiece, duplicatePiece } from '../lib/pieces.js';
+import { loadPiece, savePiece, deletePiece, duplicatePiece, listPieces } from '../lib/pieces.js';
 import { publishPiece, unpublishPiece } from '../lib/publish.js';
 import { parseFrontmatter } from '../lib/frontmatter.js';
 import { saveLocalDraft, loadLocalDraft, clearLocalDraft } from '../lib/autosave.js';
+import { getSettings } from '../lib/theme.js';
 import { MilkdownEditor } from './MilkdownEditor.jsx';
+import { SyntaxHelp } from './SyntaxHelp.jsx';
+import { PieceHistory } from './PieceHistory.jsx';
 
 const LOCAL_AUTOSAVE_DEBOUNCE_MS = 2000;
 const AUTO_COMMIT_INTERVAL_MS = 150000; // 2.5 minutes, per the plan's "quiet interval"
@@ -34,6 +37,9 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
   const [status, setStatus] = useState(initialPiece?.data.status || 'draft');
   const [tagsText, setTagsText] = useState(tagsToText(initialPiece?.data.tags));
   const [body, setBody] = useState(initialPiece?.body || '');
+  const [addingTag, setAddingTag] = useState(false);
+  const [newTag, setNewTag] = useState('');
+  const [knownTags, setKnownTags] = useState([]); // every tag already used elsewhere, for autocomplete
 
   const [conflict, setConflict] = useState(null); // { data, body, sha } of remote copy
   const [localDraft, setLocalDraft] = useState(null); // newer localStorage copy, offered as a restore
@@ -84,6 +90,19 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
     })();
   }, [path]);
 
+  // Populates the tag-add input's autocomplete list — non-critical, so a
+  // failure here just leaves suggestions empty rather than blocking the
+  // editor (same pattern as Session.jsx's answered-count fetch).
+  useEffect(() => {
+    listPieces()
+      .then((pieces) => {
+        const tags = new Set();
+        for (const p of pieces) for (const t of p.tags || []) tags.add(t);
+        setKnownTags([...tags].sort());
+      })
+      .catch(() => {});
+  }, []);
+
   function checkForNewerLocalDraft(piecePath, remoteData) {
     const draft = loadLocalDraft(piecePath);
     // Date comparison, not string comparison: savedAt carries milliseconds
@@ -97,6 +116,41 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
   function markDirty() {
     setSaved(false);
     setDirty(true);
+  }
+
+  const tags = textToTags(tagsText);
+  // Escape sets addingTag false, which unmounts the tag <input> — removing a
+  // focused element fires a native blur first, which would otherwise still
+  // invoke this same (now-stale) addTag closure and commit the just-
+  // cancelled text. This ref is stable across renders, so setting it here
+  // is visible to that stale closure when the blur fires a moment later.
+  const cancelingTagRef = useRef(false);
+
+  function addTag() {
+    if (cancelingTagRef.current) {
+      cancelingTagRef.current = false;
+      setNewTag('');
+      setAddingTag(false);
+      return;
+    }
+    const t = newTag.trim();
+    if (t && !tags.includes(t)) {
+      setTagsText(tagsToText([...tags, t]));
+      markDirty();
+    }
+    setNewTag('');
+    setAddingTag(false);
+  }
+
+  function cancelAddTag() {
+    cancelingTagRef.current = true;
+    setNewTag('');
+    setAddingTag(false);
+  }
+
+  function removeTag(t) {
+    setTagsText(tagsToText(tags.filter((x) => x !== t)));
+    markDirty();
   }
 
   // Continuous local autosave: a few seconds after the buffer goes quiet,
@@ -313,7 +367,11 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
         <button class="secondary" onClick={onBack}>
           ← Back
         </button>
-        {saved && <span class="muted">Saved</span>}
+        <div class="row" style="margin: 0;">
+          <SyntaxHelp />
+          <span class={`status-pill ${status}`}>{status}</span>
+          {saved && <span class="muted">Saved</span>}
+        </div>
       </div>
 
       {error && <div class="error-banner">{error}</div>}
@@ -356,40 +414,81 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
       )}
 
       <form onSubmit={handleSave}>
-        <label for="edit-title">Title</label>
+        <label for="edit-title" class="visually-hidden">
+          Title
+        </label>
         <input
           id="edit-title"
+          class="title-field"
           type="text"
+          placeholder="Title"
           value={title}
           onInput={(e) => {
             setTitle(e.currentTarget.value);
             markDirty();
           }}
         />
+        {status === 'published' && piece?.data.published_path && (
+          <p class="muted">/{piece.data.published_path}/</p>
+        )}
 
-        <label>Status</label>
-        <p>
-          <span class={`status-pill ${status}`}>{status}</span>
-          {status === 'published' && piece?.data.published_path && (
-            <span class="muted"> at /{piece.data.published_path}/</span>
+        <hr class="piece-divider" />
+
+        <label id="edit-tags-label" class="visually-hidden">
+          Tags
+        </label>
+        <div class="tag-row" aria-labelledby="edit-tags-label">
+          {tags.map((t) => (
+            <span class="tag-chip" key={t}>
+              {t}
+              <button type="button" class="tag-remove" onClick={() => removeTag(t)} aria-label={`Remove tag ${t}`}>
+                ×
+              </button>
+            </span>
+          ))}
+          {addingTag ? (
+            <input
+              type="text"
+              class="tag-input"
+              autoFocus
+              placeholder="Tag"
+              list="edit-tags-suggestions"
+              value={newTag}
+              onInput={(e) => setNewTag(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addTag();
+                }
+                if (e.key === 'Escape') {
+                  cancelAddTag();
+                }
+              }}
+              onBlur={addTag}
+            />
+          ) : (
+            <button type="button" class="tag-add-pill" onClick={() => setAddingTag(true)} aria-label="Add tag">
+              +
+            </button>
           )}
-        </p>
+        </div>
+        <datalist id="edit-tags-suggestions">
+          {knownTags
+            .filter((t) => !tags.includes(t))
+            .map((t) => (
+              <option key={t} value={t} />
+            ))}
+        </datalist>
 
-        <label for="edit-tags">Tags (comma-separated)</label>
-        <input
-          id="edit-tags"
-          type="text"
-          value={tagsText}
-          onInput={(e) => {
-            setTagsText(e.currentTarget.value);
-            markDirty();
-          }}
-        />
+        <hr class="piece-divider" />
 
-        <label for="edit-body">Body</label>
+        <label for="edit-body" class="visually-hidden">
+          Body
+        </label>
         <MilkdownEditor
           key={`${piece?.path}:${bodyVersion}`}
           defaultValue={body}
+          spellcheck={getSettings().spellcheck}
           onChange={(next) => {
             setBody(next);
             markDirty();
@@ -406,6 +505,7 @@ export function Editor({ path, initialPiece, onBack, onDeleted }) {
           <button type="button" class="secondary" onClick={handleDuplicate} disabled={duplicating}>
             {duplicating ? 'Duplicating…' : 'Duplicate draft'}
           </button>
+          {piece && <PieceHistory path={piece.path} />}
           {status === 'published' ? (
             <button type="button" class="secondary" onClick={handleUnpublish} disabled={publishing}>
               {publishing ? 'Unpublishing…' : 'Unpublish'}

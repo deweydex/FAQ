@@ -14,7 +14,7 @@ const FEATURES = {
   [Crepe.Feature.AI]: false,
 };
 
-export function MilkdownEditor({ defaultValue, onChange, onReady }) {
+export function MilkdownEditor({ defaultValue, onChange, onReady, spellcheck = true }) {
   const rootRef = useRef(null);
   const crepeRef = useRef(null);
 
@@ -40,6 +40,10 @@ export function MilkdownEditor({ defaultValue, onChange, onReady }) {
       // pull the actual current content at the moment they commit, instead
       // of only trusting the last onChange value.
       if (onReady) onReady({ getMarkdown: () => crepe.getMarkdown() });
+      // Crepe/ProseMirror don't expose a spellcheck option, so it's set
+      // directly on the contenteditable element it creates.
+      const editable = rootRef.current?.querySelector('[contenteditable]');
+      if (editable) editable.spellcheck = spellcheck;
     });
 
     return () => {
@@ -50,6 +54,13 @@ export function MilkdownEditor({ defaultValue, onChange, onReady }) {
     // to load different content, matching Crepe's own create-once API.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Applied separately from the mount effect so toggling the Settings
+  // checkbox updates an already-open editor without remounting it.
+  useEffect(() => {
+    const editable = rootRef.current?.querySelector('[contenteditable]');
+    if (editable) editable.spellcheck = spellcheck;
+  }, [spellcheck]);
 
   return <div class="milkdown-editor" ref={rootRef} />;
 }

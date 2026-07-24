@@ -12,16 +12,13 @@ updated: 2026-01-01T00:00:00Z
 Curving assumes a false thing about class size.
 `;
 
-const CSV = [
-  '#,Category,Question / Topic,Keywords / Tags,References to Other Questions,Explanation of Connections,References to Outside Works / Authors',
-  '24,Assessment,On grading curves,grading,,,',
-].join('\n');
+const DECK_JSONL = JSON.stringify({ number: 24, category: 'Assessment', question: 'On grading curves', tags: ['grading'] });
 
 test('publish writes posts/<slug>.md to the public repo, then unpublish removes it', async ({ page }) => {
   const mock = installGithubMock(page, {
     contentRepo: {
       'content/on-grading-curves.md': { content: PIECE, sha: 'piece-sha' },
-      'faq-chart.csv': { content: CSV, sha: 'csv-sha' },
+      'faq-chart.jsonl': { content: DECK_JSONL, sha: 'deck-sha' },
     },
   });
   await seedToken(page);

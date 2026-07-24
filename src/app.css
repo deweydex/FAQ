@@ -1,12 +1,45 @@
+/* Self-hosted, not CDN-fetched — same principle as KaTeX's fonts. */
+@import '@fontsource/source-serif-4/400.css';
+@import '@fontsource/source-serif-4/400-italic.css';
+@import '@fontsource/source-serif-4/700.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/400-italic.css';
+@import '@fontsource/inter/700.css';
+
 :root {
   --ink: #1a1a1a;
   --paper: #ffffff;
+  --surface: #f7f5f0;
   --line: #d9d5cc;
   --muted: #6b6b6b;
   --accent: #2f5d50;
   --danger: #a13d2f;
   --error-bg: #fbeceb;
+
+  --font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-family: var(--font-serif);
+  --base-font-size: 17px;
+  --line-width: 40rem;
+  --link-color: #2f5d50;
+
   color-scheme: light;
+}
+
+/* Settings.jsx (theme.js's applySettings) sets data-theme on <html> —
+   "system" resolves to one of these before it's ever written, so this
+   selector only ever sees an explicit value, never "system" itself. */
+:root[data-theme='dark'] {
+  --ink: #ece7de;
+  --paper: #16140f;
+  --surface: #221f19;
+  --line: #3a352b;
+  --muted: #a39c8c;
+  --accent: #7fb69f;
+  --danger: #e0836f;
+  --error-bg: #3a2420;
+  color-scheme: dark;
 }
 
 * {
@@ -20,15 +53,19 @@ body {
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--font-family);
   color: var(--ink);
   background: var(--paper);
-  font-size: 16px;
+  font-size: var(--base-font-size);
   line-height: 1.5;
 }
 
+a {
+  color: var(--link-color);
+}
+
 #app {
-  max-width: 640px;
+  max-width: var(--line-width);
   margin: 0 auto;
   padding: 1rem;
   padding-bottom: 4rem;
@@ -74,20 +111,9 @@ select {
   color: var(--ink);
 }
 
-textarea {
-  min-height: 50vh;
-  resize: vertical;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.95rem;
-  line-height: 1.5;
-}
-
 .milkdown-editor {
   width: 100%;
-  min-height: 50vh;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 0.6rem 0.7rem;
+  min-height: 40vh;
   overflow-x: hidden;
 }
 
@@ -99,7 +125,128 @@ textarea {
    (60px 120px) — far too much at phone width, where it reads as centered
    text simply because so little room is left. */
 .milkdown-editor .milkdown .ProseMirror {
-  padding: 0.75rem 0.25rem;
+  padding: 0.5rem 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The minimal title/tags/body layout used by Editor and Session: no boxed
+   affordances, just text on the page background with a hairline divider —
+   see DECISIONS.md. */
+.title-field {
+  display: block;
+  width: 100%;
+  border: none;
+  background: none;
+  padding: 0.25rem 0;
+  margin: 0;
+  font-family: var(--font-family);
+  font-size: 1.4rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.title-field:focus {
+  outline: none;
+}
+
+.title-field::placeholder {
+  color: var(--muted);
+}
+
+.piece-divider {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 0.75rem 0;
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.tag-remove {
+  border: none;
+  background: none;
+  padding: 0;
+  margin: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.tag-add-pill {
+  border: 1px dashed var(--line);
+  background: none;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tag-input {
+  width: 8rem;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* Crepe's classic theme sets its own palette/font variables scoped to
+   .milkdown; override them here (higher specificity than Crepe's own
+   ".milkdown { ... }" rule, so this wins regardless of stylesheet load
+   order) so the editor follows the app's theme/font settings instead of
+   its built-in light palette. */
+.milkdown-editor .milkdown {
+  --crepe-color-background: var(--paper);
+  --crepe-color-on-background: var(--ink);
+  --crepe-color-surface: var(--surface);
+  --crepe-color-surface-low: var(--surface);
+  --crepe-color-on-surface: var(--ink);
+  --crepe-color-on-surface-variant: var(--muted);
+  --crepe-color-outline: var(--line);
+  --crepe-color-primary: var(--accent);
+  --crepe-color-secondary: var(--surface);
+  --crepe-color-on-secondary: var(--ink);
+  --crepe-color-inverse: var(--ink);
+  --crepe-color-on-inverse: var(--paper);
+  --crepe-color-inline-code: var(--accent);
+  --crepe-color-error: var(--danger);
+  --crepe-color-hover: var(--surface);
+  --crepe-color-selected: var(--surface);
+  --crepe-color-inline-area: var(--surface);
+  --crepe-font-title: var(--font-family);
+  --crepe-font-default: var(--font-family);
+  --crepe-font-code: var(--font-mono);
 }
 
 button {
@@ -204,10 +351,84 @@ button + button {
   white-space: pre-wrap;
   max-height: 30vh;
   overflow-y: auto;
-  background: #f7f5f0;
+  background: var(--surface);
   padding: 0.5rem;
   border-radius: 4px;
   font-size: 0.85rem;
+}
+
+.help-icon {
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--muted);
+  background: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-style: italic;
+  font-family: Georgia, serif;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.help-panel {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.help-list {
+  margin: 0.5rem 0;
+}
+
+.help-entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.help-entry dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.help-entry dd {
+  margin: 0;
+  text-align: right;
+}
+
+.help-entry pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
+.history-list {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+
+.history-list li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.history-list li:last-child {
+  border-bottom: none;
+}
+
+.history-list p {
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
 }
 
 .top-bar {

@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Writing</title>
-    <link rel="stylesheet" href="/post.css" />
+    <script src="./theme.js"></script>
+    <link rel="stylesheet" href="./post.css" />
   </head>
   <body>
     <h1>Writing</h1>
@@ -29,7 +30,7 @@
 
         let posts = [];
         try {
-          const res = await fetch('/posts.json');
+          const res = await fetch('./posts.json');
           if (!res.ok) throw new Error('posts.json request failed: ' + res.status);
           posts = await res.json();
         } catch (err) {
@@ -65,7 +66,7 @@
             for (const p of items) {
               const li = document.createElement('li');
               const a = document.createElement('a');
-              a.href = '/' + p.slug + '/';
+              a.href = p.slug + '/';
               a.textContent = p.title;
               const date = document.createElement('span');
               date.className = 'muted';

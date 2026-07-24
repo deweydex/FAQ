@@ -17,10 +17,7 @@ function jsonResponse(status, body) {
   };
 }
 
-const CSV = [
-  '#,Category,Question / Topic,Keywords / Tags,References to Other Questions,Explanation of Connections,References to Outside Works / Authors',
-  '24,Assessment,On curves,grading,#121,,',
-].join('\n');
+const DECK_JSONL = JSON.stringify({ number: 24, category: 'Assessment', question: 'On curves', tags: ['grading'], seeAlso: [121] });
 
 function b64(s) {
   return Buffer.from(s, 'utf-8').toString('base64');
@@ -41,8 +38,8 @@ describe('publishPiece', () => {
 
     global.fetch = vi
       .fn()
-      // fetchPromptDeck -> getFile(writing-content, faq-chart.csv)
-      .mockResolvedValueOnce(jsonResponse(200, { path: 'faq-chart.csv', sha: 'csv-sha', content: b64(CSV) }))
+      // fetchPromptDeck -> getFile(writing-content, faq-chart.jsonl)
+      .mockResolvedValueOnce(jsonResponse(200, { path: 'faq-chart.jsonl', sha: 'deck-sha', content: b64(DECK_JSONL) }))
       // getFile(FAQ, posts/on-curves.md) -> doesn't exist yet
       .mockResolvedValueOnce(jsonResponse(404, {}))
       // createFile(FAQ, posts/on-curves.md)

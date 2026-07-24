@@ -4,7 +4,7 @@ export const config = {
   // Your GitHub username or org.
   GITHUB_OWNER: 'deweydex',
 
-  // The private repo holding pieces (markdown) and faq-chart.xlsx.
+  // The private repo holding pieces (markdown) and the prompt deck.
   CONTENT_REPO: 'writing-content',
 
   // The public repo this app builds and deploys into (this repo, whatever
@@ -18,8 +18,9 @@ export const config = {
   // Directory inside CONTENT_REPO where piece markdown files live.
   CONTENT_DIR: 'content',
 
-  // Path to the prompt deck inside CONTENT_REPO (Phase 3). CSV, not xlsx —
-  // see DECISIONS.md. Export the "FAQ Chart" sheet as CSV under this name;
-  // "How to Use This" no longer travels in the same file.
-  PROMPT_DECK_PATH: 'faq-chart.csv',
+  // Path to the prompt deck inside CONTENT_REPO. JSONL — one JSON object
+  // per line, one line per prompt — not a spreadsheet export. Prompts are
+  // added/edited from the Session screen itself now; see DECISIONS.md for
+  // the CSV-to-JSONL move and src/lib/promptDeck.js for the shape.
+  PROMPT_DECK_PATH: 'faq-chart.jsonl',
 };

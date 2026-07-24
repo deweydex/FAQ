@@ -5,6 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Writing App</title>
     <link rel="stylesheet" href="/src/app.css" />
+    <script>
+      // Sets data-theme before first paint so dark-mode users don't see a
+      // flash of the light theme while main.jsx is still loading. Reads the
+      // same localStorage key/shape as src/lib/theme.js, duplicated (not
+      // imported) because this must run synchronously with no module
+      // loading — see DECISIONS.md.
+      (function () {
+        try {
+          var raw = localStorage.getItem('wa_settings');
+          var theme = raw ? JSON.parse(raw).theme : null;
+          if (theme !== 'light' && theme !== 'dark') {
+            theme =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light';
+          }
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>
